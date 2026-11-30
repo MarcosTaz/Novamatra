@@ -50,7 +50,7 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
    if(!reserved)return;
    const gh=client(cfg);let commit;
    try{commit=await gh.qualifiedCommit();}
-   catch(e){await setStatus(job.id,'BLOCKED_GATE','Não foi confirmada a qualificação da revisão principal.');return;}
+   catch(e){const details={401:'GitHub HTTP 401 — credencial inválida ou expirada.',403:'GitHub HTTP 403 — acesso recusado; verificar permissões e limites da API.',404:'GitHub HTTP 404 — repositório ou workflow inacessível; verificar nome e acesso do token.',429:'GitHub HTTP 429 — limite temporário da API.'};const detail=details[e.status]||(e.message==='BASELINE_NOT_QUALIFIED'?'A API não devolveu uma qualificação push bem-sucedida para o commit atual.':e.message==='COMMIT_UNKNOWN'?'A API não devolveu um commit principal válido.':'Falha de comunicação ou resposta inválida da API GitHub.');await setStatus(job.id,'BLOCKED_GATE',detail);return;}
    await query("UPDATE nm_decreia_jobs SET commit_sha=$2,updated_at=now() WHERE id=$1 AND status='DISPATCHING'",[job.id,commit]);
    try{
      await gh.dispatch({...job,commit_sha:commit});
