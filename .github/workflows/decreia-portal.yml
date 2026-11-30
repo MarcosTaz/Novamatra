@@ -1,7 +1,7 @@
 name: DECREIA portal qualification
 on:
   push:
-    branches: [feature/decreia-console]
+    branches: [feature/decreia-console, fix/decreia-command-center]
   pull_request:
     branches: [main]
     paths: ['private-platform/**','index.html','.github/workflows/decreia-portal.yml']
