@@ -1,7 +1,7 @@
 name: DECREIA portal qualification
 on:
   push:
-    branches: [feature/decreia-console, fix/decreia-command-center]
+    branches: [feature/decreia-console, fix/decreia-command-center, design/decreia-observatory]
   pull_request:
     branches: [main]
     paths: ['private-platform/**','index.html','.github/workflows/decreia-portal.yml']
@@ -34,3 +34,20 @@ jobs:
           assert all(x in s for x in ('DECREIA · acesso reservado','DECREIA · private access','DECREIA · accès privé'))
           print("PUBLIC_ENTRY_PASS")
           PY
+      - name: Produce synthetic design review pages
+        working-directory: private-platform
+        run: |
+          mkdir -p design-review/assets
+          cp public/decreia-center.css design-review/assets/
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {consolePage,loginView,dashboardView} from './decreia-view.mjs';
+          const local=s=>s.replaceAll('/assets/decreia-center.css','assets/decreia-center.css');
+          fs.writeFileSync('design-review/login.html',local(consolePage('DECREIA',loginView(true))));
+          fs.writeFileSync('design-review/console.html',local(consolePage('DECREIA',dashboardView([],false,'<input type="hidden" name="_csrf" value="fixture">','test',false,{}),{decreiaActor:{kind:'console'}})));
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: decreia-observatory-design-review
+          path: private-platform/design-review/
+          retention-days: 7
