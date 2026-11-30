@@ -1,5 +1,6 @@
 import express from 'express';
 import helmet from 'helmet';
+import {validPostOrigin} from './post-origin.mjs';
 import { rateLimit } from 'express-rate-limit';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -16,17 +17,17 @@ const STATUS=['Investigação','Desenvolvimento','Engenharia / testes pendentes'
 const PRIORITIES=['Baixa','Normal','Alta','Crítica'];
 const ITEM_STATES=['Aberto','Em curso','Em validação','Concluído','Arquivado'];
 const app=express();app.set('trust proxy',1);app.disable('x-powered-by');
-app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'",'data:'],mediaSrc:["'self'"],connectSrc:["'self'"],fontSrc:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"],baseUri:["'none'"],formAction:["'self'"],upgradeInsecureRequests:process.env.NODE_ENV==='production'?[]:null}},referrerPolicy:{policy:'no-referrer'}}));
+app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'",'data:'],mediaSrc:["'self'"],connectSrc:["'self'"],fontSrc:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"],baseUri:["'none'"],formAction:["'self'"],upgradeInsecureRequests:process.env.NODE_ENV==='production'?[]:null}},referrerPolicy:{policy:'same-origin'}}));
 app.use(express.urlencoded({extended:false,limit:'64kb'}));
 app.use('/assets',express.static(join(BASE,'public'),{immutable:false,maxAge:'1h',index:false,dotfiles:'deny'}));
 const limit=rateLimit({windowMs:15*60*1000,limit:8,standardHeaders:'draft-7',legacyHeaders:false,message:'Demasiadas tentativas. Volta a tentar mais tarde.'});
 const postOrigins=(req,res,next)=>{
-  if(req.method!=='POST')return next();
-  const origin=req.get('origin');
-  if(!origin) return res.status(403).send('Pedido sem origem verificada');
-  let u;try{u=new URL(origin)}catch{return res.sendStatus(403)}
-  if(u.host!==req.get('host')||!(u.protocol==='https:'||(u.protocol==='http:'&&process.env.NODE_ENV!=='production')))return res.sendStatus(403);
-  next();
+  if(validPostOrigin(req))return next();
+  if(req.path.startsWith('/decreia')){
+    console.warn('DECREIA POST origin rejected',JSON.stringify({originState:req.get('origin')==='null'?'null':req.get('origin')?'present':'absent',fetchSite:req.get('sec-fetch-site')||'absent'}));
+    return res.status(403).send(page('Origem não confirmada','<div class="wrap"><h1>Pedido protegido.</h1><p>Abre a consola diretamente e tenta novamente. A sessão e as verificações de segurança permanecem ativas.</p><a class="btn" href="/decreia/entrar">Voltar ao acesso DECREIA</a></div>',req));
+  }
+  return res.sendStatus(403);
 };
 app.use(postOrigins);
 app.use((req,res,next)=>{if(!req.path.startsWith('/assets')){res.set('Cache-Control','no-store, max-age=0');res.set('X-Robots-Tag',req.path==='/'?'all':'noindex, nofollow');}next()});
