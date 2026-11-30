@@ -1,0 +1,36 @@
+name: DECREIA portal qualification
+on:
+  push:
+    branches: [feature/decreia-console]
+  pull_request:
+    branches: [main]
+    paths: ['private-platform/**','index.html','.github/workflows/decreia-portal.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=optional --no-audit --no-fund
+        working-directory: private-platform
+      - run: npm test
+        working-directory: private-platform
+      - run: |
+          node --check private-platform/server.mjs
+          node --check private-platform/decreia.mjs
+          node --check private-platform/decreia-bridge.mjs
+          node --check private-platform/public/decreia-console.js
+          python - <<'PY'
+          from pathlib import Path
+          s=Path("index.html").read_text()
+          assert s.count('href="https://novamatra-private-portal.onrender.com/decreia"')==1
+          assert all(x in s for x in ('DECREIA · acesso reservado','DECREIA · private access','DECREIA · accès privé'))
+          print("PUBLIC_ENTRY_PASS")
+          PY
