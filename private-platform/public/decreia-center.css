@@ -11,3 +11,22 @@ footer{margin-top:auto;display:flex;justify-content:space-between;gap:16px;borde
 /* Final visual QA: keep the actual research controls above ornamental content. */
 @media(min-width:1051px){.main{padding-top:46px}.heading h1{font-size:clamp(58px,6.6vw,104px)}.command h2{margin:22px 0}.command textarea{min-height:180px}.access-main{padding-top:40px;padding-bottom:40px}.visual .manifold{max-height:365px}}
 @media(max-width:760px){.login-panel{order:-1;border-top:0;border-bottom:1px solid var(--line);padding:24px 0 30px}.mission{padding-top:26px}.login-panel h2{font-size:38px}.mission-title{margin-top:22px}.visual .manifold{max-height:215px}.heading h1{font-size:clamp(42px,12vw,80px)}}
+
+
+/* DECREIA only: legibility and operational hierarchy. */
+:root{--muted:#c0d0c6;--dim:#a9bdb1;--line:#395345}
+.wordmark small,.topright,.edition,.eyebrow,.section-head,.mission-foot,footer{font-size:12px;letter-spacing:.075em}
+.navigation,.navigation a{font-size:15px;line-height:1.5}
+.login-panel>p,.empty p{font-size:17px;line-height:1.65}
+.form label{font:600 14px/1.5 Arial,"Segoe UI",sans-serif;letter-spacing:.025em;color:var(--white)}
+input,textarea,select{font-size:16px;min-height:52px;border-color:#587568}
+textarea{line-height:1.65}
+::placeholder{color:#a7baae}
+.btn{font-size:15px;min-height:54px}
+.security-note,.subtle,.small,.notice,.revision small,.connection{font-size:14px;line-height:1.65}
+.stack b,.stack span,.metrics span,.metrics small,.index th{font-size:13px;letter-spacing:.03em}
+.index{font-size:15px}.decreia-output{font-size:15px}
+.mission-title{margin-top:24px}.mission h1{font-size:clamp(48px,7vw,100px)}
+.visual{margin:8px 0 0}.visual .manifold{max-height:300px}
+.login-panel{background:#0b1913}.login-panel h2{line-height:1.1}
+@media(max-width:760px){.wordmark small,.topright,.edition,.mission-foot,footer{font-size:11px;letter-spacing:.04em}.navigation,.navigation a{font-size:14px}.topright{white-space:normal}.login-panel{background:none}.mission h1{font-size:clamp(42px,11vw,75px)}.metrics span,.metrics small{font-size:11px;overflow-wrap:anywhere}.visual .manifold{max-height:215px}.section-head{flex-wrap:wrap}.stack>div{flex-wrap:wrap}.stack span{text-align:left}}
