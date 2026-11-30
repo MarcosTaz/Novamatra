@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {consolePage,loginView,dashboardView} from './decreia-view.mjs';
 import {rateLimit} from 'express-rate-limit';
 import {randomSecret,digest,safeCompare,protectPassword,checkPassword,escapeHTML as h} from './security.mjs';
 import {client,settings,normalizeOrder,validId} from './decreia-bridge.mjs';
@@ -16,7 +17,7 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
  const sendLimit=rateLimit({windowMs:600000,limit:6,standardHeaders:'draft-7',legacyHeaders:false});
  const readLimit=rateLimit({windowMs:60000,limit:20,standardHeaders:'draft-7',legacyHeaders:false});
  const formToken=req=>'<input type="hidden" name="_csrf" value="'+h(req.decreiaActor.csrf)+'">';
- const render=(req,res,title,body,status=200,extra='')=>res.status(status).send(page(title,'<div class="wrap decreia-shell">'+body+'</div>',req,extra));
+ const render=(req,res,title,body,status=200,extra='')=>res.status(status).send(consolePage(title,body,req,extra));
  const actor=wrap(async(req,res,next)=>{
    if(req.actor?.stage===2){req.decreiaActor={kind:'owner',csrf:req.actor.csrf};return next();}
    const raw=(req.get('cookie')||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(COOKIE+'='));
@@ -80,7 +81,7 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
  app.get('/decreia/entrar',actor,wrap(async(req,res)=>{
    if(req.decreiaActor)return res.redirect(303,'/decreia');
    const configured=(await query('SELECT id FROM nm_decreia_access WHERE id=1')).rowCount===1;
-   render(req,res,'DECREIA — acesso reservado','<div class="eyebrow">NOVA MATRA · ÁREA CIENTÍFICA PRIVADA</div><div class="page-head"><h1>DECREIA / TITAN</h1><p class="lead">Consola científica de investigação. O acesso não concede privilégios de administração da Nova Matra.</p></div>'+(configured?'<form class="form" method="post" action="/decreia/entrar"><label>Código privado DECREIA<input name="code" type="password" minlength="24" maxlength="256" autocomplete="current-password" required></label><button class="btn">Entrar na consola</button></form>':'<p class="small">O proprietário ainda tem de criar o código privado na área de gestão.</p>')+'<p><a href="/admin/decreia/seguranca">Configuração pelo proprietário</a></p><p><a href="https://www.novamatra.com/">Voltar à Nova Matra</a></p>');
+   render(req,res,'DECREIA — acesso reservado',loginView(configured));
  }));
  app.post('/decreia/entrar',limit,wrap(async(req,res)=>{
    const a=(await query('SELECT salt,password_hash FROM nm_decreia_access WHERE id=1')).rows[0];
@@ -107,8 +108,7 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
  }));
  app.get('/decreia',actor,protect,wrap(async(req,res)=>{
    const rows=(await query('SELECT id,mode,status,detail,created_at FROM nm_decreia_jobs ORDER BY created_at DESC LIMIT 100')).rows;
-   const table='<table class="index"><thead><tr><th>Ordem</th><th>Modo</th><th>Estado</th></tr></thead><tbody>'+rows.map(j=>'<tr><td><a href="/decreia/pedidos/'+h(j.id)+'">'+h(j.id.slice(0,8))+'</a><div class="small">'+h(new Date(j.created_at).toLocaleString('pt-PT',{timeZone:'Europe/Lisbon'}))+'</div></td><td>'+h(j.mode)+'</td><td>'+h(labels[j.status]||j.status)+'</td></tr>').join('')+'</tbody></table>';
-   render(req,res,'DECREIA — consola','<div class="eyebrow">CENTRO DE COMANDO CIENTÍFICO · TITAN</div><div class="page-head"><h1>DECREIA</h1><p class="lead">Investigar · deduzir · calcular · verificar</p><p class="small">Fonte única: revisão qualificada do repositório científico privado. A cobertura dos submotores originais ainda não está integralmente certificada.</p></div><div class="technical">'+(settings()?'Ligação configurada · qualificação verificada a cada envio':'Ligação científica ainda não configurada · as ordens ficam gravadas sem execução')+'</div><form class="form" method="post" action="/decreia/pedidos">'+formToken(req)+'<input type="hidden" name="id" value="'+randomUUID()+'"><label>Modo<select name="mode"><option value="natural">Ordem científica em português (gramática controlada)</option><option value="plan">Plano científico estruturado (JSON)</option><option value="inventory">Inventário e estado do motor</option></select></label><label>Ordem ou problema<textarea name="command" rows="8" maxlength="12000" placeholder="Resolve a+b=3 com a,b inteiros positivos."></textarea></label><button class="btn">Registar e executar ordem</button></form><h2>Histórico de investigação</h2>'+table+(req.decreiaActor.kind==='owner'?'<a href="/admin/decreia/seguranca">Gerir código de acesso</a>':'<form method="post" action="/decreia/sair">'+formToken(req)+'<button class="btn outline">Terminar sessão científica</button></form>'));
+   render(req,res,'DECREIA — consola',dashboardView(rows,Boolean(settings()),formToken(req),randomUUID(),req.decreiaActor.kind==='owner',labels));
  }));
  app.post('/decreia/pedidos',actor,protect,verifyCsrf,sendLimit,wrap(async(req,res)=>{
    if(!validId(req.body.id))return res.sendStatus(400);
