@@ -7,6 +7,15 @@ const COOKIE='__Host-nm_decreia';
 const ACTIVE=['DISPATCHING','DISPATCHED','RUNNING','DISPATCH_UNCERTAIN'];
 const RELOADABLE=[...ACTIVE,'RESULT_RETRIEVAL_PENDING'];
 const labels={RECEIVED:'Registado',BLOCKED_CONFIG:'Ligação científica por configurar',BLOCKED_GATE:'Revisão por qualificar / ligação indisponível',BLOCKED_CAPACITY:'Limite de pedidos ativos',DISPATCHING:'A enviar',DISPATCHED:'Enviado ao motor',RUNNING:'Em execução',DISPATCH_UNCERTAIN:'Envio incerto — não duplicar',RESULT_RETRIEVAL_PENDING:'Execução terminada — recibo por verificar',RESULT_STORED:'Resultado guardado',RUN_FAILED:'Execução falhou',REJECTED:'Pedido recusado'};
+function timingView(job){
+ if(!job.result_raw)return '';
+ const receipt=JSON.parse(job.result_raw),t=receipt.timing;
+ const fmt=n=>!Number.isSafeInteger(n)||n<0?'Não medido':n>=1e9?(n/1e9).toFixed(3)+' s':(n/1e6).toFixed(3)+' ms';
+ const elapsed=Date.parse(job.updated_at)-Date.parse(job.created_at);
+ const total=Number.isFinite(elapsed)&&elapsed>=0?elapsed*1e6:null;
+ const values=[['Interpretação',t?.interpretation_ns],['Cálculo científico',t?.calculation_ns],['Qualificação e preparação',t?.gate_ns],['Outros custos internos',t?.other_ns],['Total no motor',t?.total_ns??receipt.elapsed_ns],['Total até recibo guardado',total]];
+ return '<section aria-label="Telemetria"><h2>Telemetria de execução</h2>'+values.map(([label,n])=>'<p><strong>'+h(label)+'</strong> — '+h(fmt(n))+'</p>').join('')+'<p class="small">Tempos reais medidos. O total até recibo inclui fila, comunicação, preparação e intervalo de consulta. O cálculo de planos inclui orquestração. Resultados antigos podem não ter medição separada.</p></section>';
+}
 export async function initializeDecreia(query){
  await query('CREATE TABLE IF NOT EXISTS nm_decreia_access (id integer PRIMARY KEY CHECK(id=1),salt text NOT NULL,password_hash text NOT NULL,changed_at timestamptz NOT NULL DEFAULT now())');
  await query('CREATE TABLE IF NOT EXISTS nm_decreia_sessions (id_digest text PRIMARY KEY,csrf text NOT NULL,expires_at timestamptz NOT NULL)');
@@ -127,7 +136,7 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
    const j=await getJob(req.params.id);if(!j)return res.sendStatus(404);
    const retry=['RECEIVED','BLOCKED_CONFIG','BLOCKED_GATE','BLOCKED_CAPACITY'].includes(j.status);
    const result=j.result_raw?'<h2>Resultado científico</h2><p class="small">SHA-256 do recibo: '+h(j.receipt_sha256)+'</p><p><a class="btn outline" href="/decreia/pedidos/'+h(j.id)+'/resultado">Descarregar JSON original</a></p><pre class="decreia-output">'+h(JSON.stringify(JSON.parse(j.result_raw),null,2))+'</pre>':'<p class="small">Não existe ainda um resultado científico verificado e guardado.</p>';
-   render(req,res,'DECREIA — resultado','<div class="eyebrow">ORDEM · '+h(j.id)+'</div><h1>'+h(labels[j.status]||j.status)+'</h1><p class="small">'+h(j.detail||'')+'</p><p>Revisão: <code>'+h(j.commit_sha||'Ainda não atribuída')+'</code></p><p>Execução: '+h(j.run_id||'—')+'</p><h2>Pedido original</h2><pre class="decreia-output">'+h(j.command||'Inventário')+'</pre>'+result+(retry?'<form method="post" action="/decreia/pedidos/'+h(j.id)+'/enviar">'+formToken(req)+'<button class="btn">Enviar quando a ligação estiver pronta</button></form>':'')+(RELOADABLE.includes(j.status)?'<div id="decreia-poll" data-id="'+h(j.id)+'" data-status="'+h(j.status)+'"><p class="small">A consultar o estado da execução. Nenhuma nova tarefa é submetida.</p></div>':'')+'<p><a href="/decreia">Voltar ao centro de comando</a></p>',200,RELOADABLE.includes(j.status)?'<script src="/assets/decreia-console.js" defer></script>':'');
+   render(req,res,'DECREIA — resultado','<div class="eyebrow">ORDEM · '+h(j.id)+'</div><h1>'+h(labels[j.status]||j.status)+'</h1><p class="small">'+h(j.detail||'')+'</p><p>Revisão: <code>'+h(j.commit_sha||'Ainda não atribuída')+'</code></p><p>Execução: '+h(j.run_id||'—')+'</p><h2>Pedido original</h2><pre class="decreia-output">'+h(j.command||'Inventário')+'</pre>'+timingView(j)+result+(retry?'<form method="post" action="/decreia/pedidos/'+h(j.id)+'/enviar">'+formToken(req)+'<button class="btn">Enviar quando a ligação estiver pronta</button></form>':'')+(RELOADABLE.includes(j.status)?'<div id="decreia-poll" data-id="'+h(j.id)+'" data-status="'+h(j.status)+'"><p class="small">A consultar o estado da execução. Nenhuma nova tarefa é submetida.</p></div>':'')+'<p><a href="/decreia">Voltar ao centro de comando</a></p>',200,RELOADABLE.includes(j.status)?'<script src="/assets/decreia-console.js" defer></script>':'');
  }));
  app.get('/decreia/pedidos/:id/estado',actor,protect,readLimit,wrap(async(req,res)=>{
    let j=await getJob(req.params.id);if(!j)return res.sendStatus(404);
