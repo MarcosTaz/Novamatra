@@ -6,7 +6,12 @@ import {protectPassword,digest} from '../security.mjs';
 const code='test-code-only-for-ci-123456789';
 const p=protectPassword(code);
 const jobId='98765432-1234-4abc-8123-123456789abc';
-test('DECREIA independent session, owner-only rotation, CSRF, persisted blocked order',async()=>{
+test('DECREIA independent session, owner-only rotation, CSRF, persisted blocked order',async(t)=>{
+ // This scenario explicitly exercises the unconfigured bridge; never inherit production credentials.
+ const keys=['DECREIA_GITHUB_REPO','DECREIA_GITHUB_TOKEN'];
+ const prior=keys.map(k=>[k,process.env[k]]);
+ t.after(()=>{for(const [k,v] of prior){if(v===undefined)delete process.env[k];else process.env[k]=v;}});
+ for(const k of keys)delete process.env[k];
  const sessions=new Map(),jobs=new Map();
  const app=express();app.use(express.urlencoded({extended:false}));
  app.use((req,res,next)=>{if(req.get('x-test-owner')==='yes')req.actor={stage:2,csrf:'owner-csrf'};next();});
