@@ -1,6 +1,7 @@
 // Optional resident runtime: no fallback after an execution request has been sent.
 import {verifyReceipt} from './decreia-bridge.mjs';
 export function residentSettings(env=process.env){
+ if(env.DECREIA_RESIDENT_ENABLED!=='1')return null;
  const token=env.DECREIA_RESIDENT_SECRET||'';
  try{const u=new URL(env.DECREIA_RESIDENT_URL||'');if(u.protocol!=='https:'||u.username||u.password||u.port||u.pathname!=='/'||u.search||u.hash||!/^[-a-z0-9]+\.onrender\.com$/.test(u.hostname)||token.length<32)return null;return {url:u.origin,token};}catch{return null;}
 }
