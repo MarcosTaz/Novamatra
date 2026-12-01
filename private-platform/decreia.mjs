@@ -17,8 +17,8 @@ function timingView(job){
  const fmt=n=>!Number.isSafeInteger(n)||n<0?'Não medido':n>=1e9?(n/1e9).toFixed(3)+' s':(n/1e6).toFixed(3)+' ms';
  const elapsed=Date.parse(job.updated_at)-Date.parse(job.created_at);
  const total=Number.isFinite(elapsed)&&elapsed>=0?elapsed*1e6:null;
- const values=[['Interpretação',t?.interpretation_ns],['Cálculo científico',t?.calculation_ns],['Qualificação e preparação',t?.gate_ns],['Outros custos internos',t?.other_ns],['Total no motor',t?.total_ns??receipt.elapsed_ns],['Total até recibo guardado',total]];
- return '<section aria-label="Telemetria"><h2>Telemetria de execução</h2>'+values.map(([label,n])=>'<p><strong>'+h(label)+'</strong> — '+h(fmt(n))+'</p>').join('')+'<p class="small">Tempos reais medidos. O total até recibo inclui fila, comunicação, preparação e intervalo de consulta. O cálculo de planos inclui orquestração. Resultados antigos podem não ter medição separada.</p></section>';
+ const values=[['Interpretação',t?.interpretation_ns],['Aquisição de fontes externas',t?.acquisition_ns],['Cálculo científico',t?.calculation_ns],['Qualificação e preparação',t?.gate_ns],['Outros custos internos',t?.other_ns],['Total no motor',t?.total_ns??receipt.elapsed_ns],['Total até recibo guardado',total]];
+ return '<section aria-label="Telemetria"><h2>Telemetria de execução</h2>'+values.map(([label,n])=>'<p><strong>'+h(label)+'</strong> — '+h(fmt(n))+'</p>').join('')+'<p class="small">Tempos reais medidos. O total até recibo inclui fila, comunicação, preparação e intervalo de consulta. O cálculo de planos inclui orquestração. Nas revisões anteriores a I109, a aquisição externa pode estar incluída no cálculo.</p></section>';
 }
 export async function initializeDecreia(query){
  await query('CREATE TABLE IF NOT EXISTS nm_decreia_access (id integer PRIMARY KEY CHECK(id=1),salt text NOT NULL,password_hash text NOT NULL,changed_at timestamptz NOT NULL DEFAULT now())');
