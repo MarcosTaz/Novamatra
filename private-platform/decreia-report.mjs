@@ -8,6 +8,8 @@ export function reportModel(job){
  case 'ANSWER_SUPPORTED':answer=typeof r.answer==='string'?r.answer:'Resultado com evidência registada.';break;
  case 'PARTIAL_EVIDENCE':answer=typeof r.answer==='string'?r.answer:'Resultado parcial.';limits.push('A cobertura temporal é incompleta; não é uma conclusão para todo o intervalo.');break;
  case 'CLARIFICATION_REQUIRED':answer=r.question||'É necessário esclarecer o pedido.';break;
+ case 'RESEARCH_PLAN_READY':answer='Plano de investigação preparado localmente. '+(r.question||'');limits.push('Ainda não foram obtidos dados científicos qualificados.');break;
+ case 'INCONSISTENT':{const p=r.detail?.contradictions?.[0];answer=p?.kind==='BETWEEN_CONSECUTIVE_INTEGER_POWERS'?'O sistema não tem solução inteira: '+p.lower+' < '+p.absolute_value+' < '+p.upper+'; não existe raiz inteira de ordem '+p.power+'.':'O motor identificou uma contradição. Consulte a demonstração técnica.';break;}
  case 'EVIDENCE_REQUIRED':answer='Ainda não é possível determinar uma resposta fundamentada. Faltam dados comparáveis e verificados.';break;
  case 'CLARIFY':answer='O pedido necessita de esclarecimento ou excede a interpretação atualmente disponível.';break;
  case 'SOURCES_DISCOVERED':answer='Foram localizadas '+(r.discovery?.records?.length||0)+' referências bibliográficas. Estas referências ainda não demonstram uma conclusão.';break;
