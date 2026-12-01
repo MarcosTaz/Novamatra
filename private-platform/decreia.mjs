@@ -131,7 +131,7 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
  }));
  app.get('/decreia',actor,protect,wrap(async(req,res)=>{
    const rows=(await query('SELECT id,mode,status,detail,created_at FROM nm_decreia_jobs ORDER BY created_at DESC LIMIT 100')).rows;
-   render(req,res,'DECREIA — consola',dashboardView(rows,Boolean(settings()),formToken(req),randomUUID(),req.decreiaActor.kind==='owner',labels));
+   render(req,res,'DECREIA — consola',dashboardView(rows,Boolean(settings()),formToken(req),randomUUID(),req.decreiaActor.kind==='owner',labels)+'<p><a class="btn outline" href="/decreia/memoria">Memória científica</a></p>');
  }));
  app.post('/decreia/pedidos',actor,protect,verifyCsrf,sendLimit,wrap(async(req,res)=>{
    if(!validId(req.body.id))return res.sendStatus(400);
@@ -145,6 +145,17 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
    const j=await getJob(req.params.id);if(!j)return res.sendStatus(404);
    if(['RECEIVED','BLOCKED_CONFIG','BLOCKED_GATE','BLOCKED_CAPACITY'].includes(j.status))await dispatchJob(j);
    res.redirect(303,'/decreia/pedidos/'+j.id);
+ }));
+ app.get('/decreia/memoria',actor,protect,readLimit,wrap(async(req,res)=>{
+   const page=typeof req.query.page==='string'&&/^\d{1,4}$/.test(req.query.page)?Math.min(1000,Math.max(1,Number(req.query.page))):1;
+   const rows=(await query("SELECT id,command,commit_sha,receipt_sha256,result_raw,updated_at FROM nm_decreia_jobs WHERE status='RESULT_STORED' AND result_raw IS NOT NULL ORDER BY updated_at DESC,id DESC LIMIT 10 OFFSET $1",[(page-1)*10])).rows;
+   const items=rows.map(j=>{
+     let receipt,valid=false;
+     try{receipt=JSON.parse(j.result_raw);valid=digest(j.result_raw)===j.receipt_sha256&&receipt.job_id===j.id&&receipt.commit===j.commit_sha;}catch{}
+     return '<section><h2>'+h(String(j.command||'Inventário').slice(0,240))+'</h2><p>'+h(valid?'Integridade do recibo: confirmada · '+receipt.status:'Integridade não confirmada — não reutilizar')+'</p><p class="small">Revisão: '+h(j.commit_sha)+' · SHA-256: '+h(j.receipt_sha256)+'</p>'+(valid?'<p><a href="/decreia/pedidos/'+h(j.id)+'">Consultar investigação original</a></p>':'')+'</section>';
+   }).join('');
+   res.set('Cache-Control','private, no-store');
+   render(req,res,'DECREIA — memória científica','<div class="eyebrow">KNOWLEDGE GATEWAY</div><h1>Memória científica</h1><p>Arquivo cumulativo das investigações guardadas, com integridade do recibo reavaliada. Integridade não equivale a validação científica externa; não há reutilização automática de conclusões.</p>'+ (items||'<p>Sem registos nesta página.</p>')+'<p>'+(page>1?'<a href="/decreia/memoria?page='+(page-1)+'">Anterior</a> · ':'')+(rows.length===10&&page<1000?'<a href="/decreia/memoria?page='+(page+1)+'">Seguinte</a> · ':'')+'<a href="/decreia">Voltar</a></p>');
  }));
  app.get('/decreia/pedidos/:id',actor,protect,wrap(async(req,res)=>{
    const j=await getJob(req.params.id);if(!j)return res.sendStatus(404);
