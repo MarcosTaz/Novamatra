@@ -26,3 +26,11 @@ test('candidate testing is not admission',()=>{
  assert.match(m.answer,/156\/156/);
  assert.match(m.limits.join(' '),/BLOCKED/);
 });
+
+test('proof frontier report distinguishes bounded feasibility from optimality',()=>{
+ const model=(qualification,complete_coverage=true)=>reportModel(job('EXECUTED',{results:{f:{origin:'I114_PROOF_FRONTIER',result:{queries:100,unique_obligations:8,cost:6,lower_bound:4,qualification,complete_coverage}}}}));
+ assert.match(model('OPTIMAL_FINITE_MODEL').answer,/Ótimo demonstrado no modelo/);
+ assert.match(model('FEASIBLE_NOT_PROVEN_OPTIMAL').answer,/optimalidade ainda não demonstrada/);
+ assert.match(model('INFEASIBLE',false).answer,/inviável/);
+ assert.match(model('OPTIMAL_FINITE_MODEL').limits.join(' '),/Não adquire dados externos/);
+});
