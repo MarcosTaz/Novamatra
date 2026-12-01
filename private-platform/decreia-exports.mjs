@@ -51,6 +51,9 @@ export async function exportReport(format,m,raw){
  if(format!=='zip')throw Error('UNSUPPORTED_FORMAT');
  const z=new AdmZip(),manifest=[];
  function add(name,b){z.addFile(name,b);manifest.push({file:name,bytes:b.length,sha256:sha(b)});}
+ const dataset=m.evidence.dataset;
+ if(typeof dataset?.raw_json==='string'&&sha(utf(dataset.raw_json))===dataset.sha256)add('dados/fonte-original.json',utf(dataset.raw_json));
+ if(Array.isArray(m.evidence.observations))add('dados/observacoes.json',utf(JSON.stringify(m.evidence.observations,null,2)));
  add('recibo.json',utf(raw));add('relatorio.html',utf(reportHTML(m)));add('relatorio.txt',utf(reportText(m)));
  for(const f of ['pdf','docx','xlsx','svg'])add(f==='svg'?'telemetria.svg':'relatorio.'+f,await exportReport(f,m,raw));
  for(const f of m.evidence.files||[])if(typeof f.path==='string'&&/^[a-zA-Z0-9_-]+\.py$/.test(f.path)&&typeof f.source==='string'&&sha(utf(f.source))===f.sha256&&!manifest.some(x=>x.file==='codigo/'+f.path))add('codigo/'+f.path,utf(f.source));
