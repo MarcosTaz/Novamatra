@@ -1,0 +1,35 @@
+// Evidence-first reader report. All receipt text remains data, never markup.
+import {escapeHTML as h} from './security.mjs';
+export function reportModel(job){
+ const receipt=JSON.parse(job.result_raw),r=receipt.result||{},p=r.plan||{};
+ let answer,limits=[];
+ switch(receipt.status){
+ case 'CLARIFICATION_REQUIRED':answer=r.question||'É necessário esclarecer o pedido.';break;
+ case 'EVIDENCE_REQUIRED':answer='Ainda não é possível determinar uma resposta fundamentada. Faltam dados comparáveis e verificados.';break;
+ case 'CLARIFY':answer='O pedido necessita de esclarecimento ou excede a interpretação atualmente disponível.';break;
+ case 'SOURCES_DISCOVERED':answer='Foram localizadas '+(r.discovery?.records?.length||0)+' referências bibliográficas. Estas referências ainda não demonstram uma conclusão.';break;
+ case 'SOURCE_UNAVAILABLE':answer='A fonte externa não ficou acessível nesta execução.';break;
+ case 'NO_SOURCES_FOUND':answer='Não foram encontradas referências nesta consulta.';break;
+ case 'CANDIDATE_TESTED':answer='Motor candidato testado: '+r.qualification?.passed+'/'+r.qualification?.total+' verificações aprovadas. A admissão permanente continua dependente de revisão.';break;
+ case 'CANDIDATE_REFUTED':answer='O motor candidato falhou pelo menos uma verificação. Não foi admitido.';break;
+ case 'CANDIDATE_GENERATED':answer='Foi gerado código candidato; a qualificação e a admissão não estão concluídas.';break;
+ case 'WITNESS_FOUND':answer='Foi encontrada uma solução válida: '+JSON.stringify(r.detail?.witness??r.witness??null)+'.';if(r.detail?.complete!==true)limits.push('Não foi demonstrada a enumeração completa de soluções.');break;
+ case 'INVENTORY':answer='Inventário de '+(r.routes?.length||0)+' rotas registadas.';break;
+ default:answer='Estado da execução: '+receipt.status+'. Consulte a evidência técnica; não foi inferida uma conclusão adicional.';
+ }
+ if(receipt.native_status==='ORIGINAL_SUBMOTOR_INVENTORY_INCOMPLETE')limits.push('Inventário dos submotores originais ainda incompleto.');
+ if(r.admission)limits.push('Admissão: '+r.admission);
+ if(r.reason)limits.push('Motivo técnico: '+r.reason);
+ const sources=[...(Array.isArray(p.sources)?p.sources.map(s=>({name:s.name,url:s.url,scope:'Fonte potencial: '+(s.scope||'')})):[]),...(Array.isArray(r.discovery?.records)?r.discovery.records.map(s=>({name:s.title,url:s.url,scope:'Metadados bibliográficos; conteúdo não validado'})):[])];
+ return {answer,limits,sources,status:receipt.status,request:job.command||'Inventário',revision:receipt.commit,receiptHash:job.receipt_sha256,jobId:job.id,plan:p,timing:receipt.timing||{},evidence:r};
+}
+function sourceURL(s){try{const u=new URL(s);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
+export function readerHTML(m){
+ return '<section aria-label="Resposta ao leitor"><h2>Resposta ao leitor</h2><p>'+h(m.answer)+'</p><h3>Fontes</h3>'+(m.sources.length?'<ul>'+m.sources.map(s=>{const u=sourceURL(s.url);return '<li>'+(u?'<a rel="noopener noreferrer" href="'+h(u)+'">'+h(s.name||u)+'</a>':h(s.name||'Fonte'))+' — '+h(s.scope||'')+'</li>';}).join('')+'</ul>':'<p>Não foram obtidas fontes externas nesta execução.</p>')+'<h3>Limitações</h3>'+ (m.limits.length?'<ul>'+m.limits.map(s=>'<li>'+h(s)+'</li>').join('')+'</ul>':'<p>Consultar a evidência técnica para o âmbito exato.</p>')+'</section>';
+}
+export function reportHTML(m){
+ return '<!doctype html><html lang="pt"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>DECREIA — Relatório científico</title><style>body{font:15px/1.6 system-ui,sans-serif;max-width:850px;margin:48px auto;padding:0 24px;color:#172321}h1,h2,h3{line-height:1.2}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f3f5f4;padding:16px}a{color:#145c4d}small{overflow-wrap:anywhere}@media print{body{margin:0;padding:0}pre{background:none}}</style><main><p>DECREIA / TITAN · DOCUMENTAÇÃO DE EXECUÇÃO</p><h1>Relatório científico</h1><p><strong>Pedido:</strong> '+h(m.request)+'</p><p><strong>Estado:</strong> '+h(m.status)+'</p>'+readerHTML(m)+'<h2>Plano e metodologia registados</h2><pre>'+h(JSON.stringify(m.plan,null,2))+'</pre><h2>Telemetria (ns)</h2><pre>'+h(JSON.stringify(m.timing,null,2))+'</pre><h2>Evidência técnica</h2><pre>'+h(JSON.stringify(m.evidence,null,2))+'</pre><h2>Rastreabilidade</h2><small>Ordem: '+h(m.jobId)+'<br>Revisão: '+h(m.revision)+'<br>SHA-256 do recibo: '+h(m.receiptHash)+'</small></main></html>';
+}
+export function reportText(m){
+ return ['DECREIA / TITAN — RELATÓRIO CIENTÍFICO','Pedido: '+m.request,'Estado: '+m.status,'RESPOSTA AO LEITOR',m.answer,'FONTES',...m.sources.map(s=>[s.name,s.url,s.scope].join(' — ')),'LIMITAÇÕES',...m.limits,'PLANO E METODOLOGIA',JSON.stringify(m.plan,null,2),'TELEMETRIA (ns)',JSON.stringify(m.timing,null,2),'EVIDÊNCIA',JSON.stringify(m.evidence,null,2),'Ordem: '+m.jobId,'Revisão: '+m.revision,'SHA-256 do recibo: '+m.receiptHash].join('\n\n');
+}
