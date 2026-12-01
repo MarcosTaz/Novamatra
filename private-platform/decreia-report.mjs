@@ -11,6 +11,8 @@ export function reportModel(job){
  case 'EVIDENCE_REQUIRED':answer='Ainda não é possível determinar uma resposta fundamentada. Faltam dados comparáveis e verificados.';break;
  case 'CLARIFY':answer='O pedido necessita de esclarecimento ou excede a interpretação atualmente disponível.';break;
  case 'SOURCES_DISCOVERED':answer='Foram localizadas '+(r.discovery?.records?.length||0)+' referências bibliográficas. Estas referências ainda não demonstram uma conclusão.';break;
+ case 'ALGORITHM_POLICY_QUALIFIED':answer='Política algorítmica qualificada automaticamente: '+JSON.stringify(r.discovery?.policy||{})+'. Validação reservada: '+(r.discovery?.heldout?.checked||0)+' problemas; falhas: '+(r.discovery?.heldout?.failures?.length||0)+'.';limits.push('Seleção limitada a combinações de primitivas algorítmicas existentes. Não demonstra invenção autónoma irrestrita nem aceleração de rede.');break;
+ case 'ALGORITHM_POLICY_REJECTED':answer='Nenhuma política selecionada satisfez a qualificação. A estratégia anterior é preservada.';break;
  case 'INDICATORS_DISCOVERED':answer=typeof r.answer==='string'?r.answer:'Foram localizados indicadores candidatos.';break;
  case 'SOURCE_UNAVAILABLE':answer='A fonte externa não ficou acessível nesta execução.';break;
  case 'NO_SOURCES_FOUND':answer='Não foram encontradas referências nesta consulta.';break;
