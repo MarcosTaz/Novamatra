@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {residentSettings,residentReady,residentExecute} from '../decreia-resident.mjs';
-const config=residentSettings({DECREIA_RESIDENT_URL:'https://titan-example.onrender.com',DECREIA_RESIDENT_SECRET:'x'.repeat(32)});
+const config=residentSettings({DECREIA_RESIDENT_ENABLED:'1',DECREIA_RESIDENT_URL:'https://titan-example.onrender.com',DECREIA_RESIDENT_SECRET:'x'.repeat(32)});
 const job={id:'a',commit_sha:'1'.repeat(40),mode:'natural',command:'test',request_sha256:'2'.repeat(64)};
 test('optional origin and health',async()=>{
  assert.ok(config);assert.equal(residentSettings({}),null);
- assert.equal(residentSettings({DECREIA_RESIDENT_URL:'https://example.com',DECREIA_RESIDENT_SECRET:'x'.repeat(32)}),null);
+ assert.equal(residentSettings({DECREIA_RESIDENT_ENABLED:'1',DECREIA_RESIDENT_URL:'https://example.com',DECREIA_RESIDENT_SECRET:'x'.repeat(32)}),null);
  assert.equal(await residentReady(null),false);
  assert.equal(await residentReady(config,async()=>Response.json({status:'ready'})),true);
 });
