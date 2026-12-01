@@ -7,10 +7,11 @@ import {reportModel,readerHTML,reportHTML,reportText} from './decreia-report.mjs
 import {formats,exportReport} from './decreia-exports.mjs';
 let activeDocumentExports=0;
 const documentExportLimit=Math.min(2,Math.max(1,Number.parseInt(process.env.DECREIA_DOCUMENT_MAX_ACTIVE||'1',10)||1));
+import {residentSettings,residentReady,residentExecute} from './decreia-resident.mjs';
 const COOKIE='__Host-nm_decreia';
-const ACTIVE=['DISPATCHING','DISPATCHED','RUNNING','DISPATCH_UNCERTAIN'];
-const RELOADABLE=[...ACTIVE,'RESULT_RETRIEVAL_PENDING'];
-const labels={RECEIVED:'Registado',BLOCKED_CONFIG:'Ligação científica por configurar',BLOCKED_GATE:'Revisão por qualificar / ligação indisponível',BLOCKED_CAPACITY:'Limite de pedidos ativos',DISPATCHING:'A enviar',DISPATCHED:'Enviado ao motor',RUNNING:'Em execução',DISPATCH_UNCERTAIN:'Envio incerto — não duplicar',RESULT_RETRIEVAL_PENDING:'Execução terminada — recibo por verificar',RESULT_STORED:'Resultado guardado',RUN_FAILED:'Execução falhou',REJECTED:'Pedido recusado'};
+const ACTIVE=['DISPATCHING','DISPATCHED','RUNNING','DISPATCH_UNCERTAIN','RESIDENT_RUNNING'];
+const RELOADABLE=[...ACTIVE.filter(s=>s!=='RESIDENT_RUNNING'),'RESIDENT_RUNNING','RESULT_RETRIEVAL_PENDING'];
+const labels={RESIDENT_RUNNING:'Execução residente em curso',RESIDENT_UNCERTAIN:'Recibo residente incerto — não duplicar',RECEIVED:'Registado',BLOCKED_CONFIG:'Ligação científica por configurar',BLOCKED_GATE:'Revisão por qualificar / ligação indisponível',BLOCKED_CAPACITY:'Limite de pedidos ativos',DISPATCHING:'A enviar',DISPATCHED:'Enviado ao motor',RUNNING:'Em execução',DISPATCH_UNCERTAIN:'Envio incerto — não duplicar',RESULT_RETRIEVAL_PENDING:'Execução terminada — recibo por verificar',RESULT_STORED:'Resultado guardado',RUN_FAILED:'Execução falhou',REJECTED:'Pedido recusado'};
 function timingView(job){
  if(!job.result_raw)return '';
  const receipt=JSON.parse(job.result_raw),t=receipt.timing;
@@ -65,6 +66,15 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
    try{commit=await gh.qualifiedCommit();}
    catch(e){const details={401:'GitHub HTTP 401 — credencial inválida ou expirada.',403:'GitHub HTTP 403 — acesso recusado; verificar permissões e limites da API.',404:'GitHub HTTP 404 — repositório ou workflow inacessível; verificar nome e acesso do token.',429:'GitHub HTTP 429 — limite temporário da API.'};const detail=details[e.status]||(e.message==='BASELINE_NOT_QUALIFIED'?'A API não devolveu uma qualificação push bem-sucedida para o commit atual.':e.message==='COMMIT_UNKNOWN'?'A API não devolveu um commit principal válido.':'Falha de comunicação ou resposta inválida da API GitHub.');await setStatus(job.id,'BLOCKED_GATE',detail);return;}
    await query("UPDATE nm_decreia_jobs SET commit_sha=$2,updated_at=now() WHERE id=$1 AND status='DISPATCHING'",[job.id,commit]);
+   const resident=residentSettings();
+   if(['natural','inventory'].includes(job.mode)&&await residentReady(resident)){
+     await setStatus(job.id,'RESIDENT_RUNNING');
+     try{
+       const result=await residentExecute(resident,{...job,commit_sha:commit});
+       await query("UPDATE nm_decreia_jobs SET result_raw=$2,receipt_sha256=$3,status='RESULT_STORED',detail=$4,updated_at=now() WHERE id=$1 AND result_raw IS NULL",[job.id,result.raw,result.receipt_sha256,result.status]);
+     }catch(e){await setStatus(job.id,'RESIDENT_UNCERTAIN','O pedido foi enviado ao motor residente, mas o recibo não foi confirmado. Não foi repetido pelo GitHub.');}
+     return;
+   }
    try{
      await gh.dispatch({...job,commit_sha:commit});
      await setStatus(job.id,'DISPATCHED');
@@ -74,7 +84,7 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
    }
  }
  async function syncJob(job){
-   if(!RELOADABLE.includes(job.status))return job;
+   if(!RELOADABLE.includes(job.status)||job.status==='RESIDENT_RUNNING')return job;
    const cfg=settings();
    if(!cfg)return job;
    try{
