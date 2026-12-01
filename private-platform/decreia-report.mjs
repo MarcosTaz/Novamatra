@@ -11,6 +11,7 @@ export function reportModel(job){
  case 'EVIDENCE_REQUIRED':answer='Ainda não é possível determinar uma resposta fundamentada. Faltam dados comparáveis e verificados.';break;
  case 'CLARIFY':answer='O pedido necessita de esclarecimento ou excede a interpretação atualmente disponível.';break;
  case 'SOURCES_DISCOVERED':answer='Foram localizadas '+(r.discovery?.records?.length||0)+' referências bibliográficas. Estas referências ainda não demonstram uma conclusão.';break;
+ case 'INDICATORS_DISCOVERED':answer=typeof r.answer==='string'?r.answer:'Foram localizados indicadores candidatos.';break;
  case 'SOURCE_UNAVAILABLE':answer='A fonte externa não ficou acessível nesta execução.';break;
  case 'NO_SOURCES_FOUND':answer='Não foram encontradas referências nesta consulta.';break;
  case 'CANDIDATE_TESTED':answer='Motor candidato testado: '+r.qualification?.passed+'/'+r.qualification?.total+' verificações aprovadas. A admissão permanente continua dependente de revisão.';break;
@@ -26,6 +27,15 @@ export function reportModel(job){
  const sources=[...(Array.isArray(p.sources)?p.sources.map(s=>({name:s.name,url:s.url,scope:'Fonte potencial: '+(s.scope||'')})):[]),...(Array.isArray(r.discovery?.records)?r.discovery.records.map(s=>({name:s.title,url:s.url,scope:'Metadados bibliográficos; conteúdo não validado'})):[])];
  if(r.dataset&&typeof r.dataset.url==='string')sources.push({name:r.dataset.name,url:r.dataset.url,scope:r.dataset.scope});
  if(Array.isArray(r.coverage?.missing_years)&&r.coverage.missing_years.length)limits.push('Anos sem observações: '+r.coverage.missing_years.join(', '));
+ if(Array.isArray(r.series))for(const s of r.series){
+   if(s.dataset?.url&&!sources.some(x=>x.url===s.dataset.url))sources.push({name:(s.dataset.name||'Fonte')+' — '+(s.country?.name||''),url:s.dataset.url,scope:s.dataset.scope});
+   if(s.coverage?.missing_years?.length)limits.push((s.country?.name||'Série')+' — anos sem observações: '+s.coverage.missing_years.join(', '));
+ }
+ if(Array.isArray(r.discovery?.providers)){
+   for(const p of r.discovery.providers)if(p.url)sources.push({name:p.name,url:p.url,scope:'Consulta bibliográfica: '+p.status});
+   limits.push('Referências repetidas por DOI: '+(r.discovery.duplicate_doi_count||0)+'. Estudos independentes verificados: 0. Metadados não validam conclusões.');
+ }
+ if(r.discovery?.complete_catalogue_scan===false)limits.push('A pesquisa de indicadores abrange apenas '+r.discovery.pages_scanned+' de '+r.discovery.pages_available+' páginas.');
  const secondary=r.cross_source;
  if(secondary?.url)sources.push({name:secondary.name,url:secondary.url,scope:secondary.scope});
  if(secondary?.status==='COMPARED')limits.push('Comparação de fontes: '+secondary.overlap+' anos comuns; diferença absoluta máxima de '+secondary.max_abs_difference+'. Definições e proveniência de origem podem diferir.');
@@ -33,8 +43,15 @@ export function reportModel(job){
  return {language:['pt','en','es','fr','de','it'].includes(r.language)?r.language:'pt',answer,limits,sources,status:receipt.status,request:job.command||'Inventário',revision:receipt.commit,receiptHash:job.receipt_sha256,jobId:job.id,plan:p,timing:receipt.timing||{},evidence:r};
 }
 function sourceURL(s){try{const u=new URL(s);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
+function researchDetails(m){
+ const r=m.evidence;let out='';
+ if(Array.isArray(r.series)&&r.series.length>1)out+=r.series.slice(0,4).map(s=>'<h3>'+h(s.country?.name||'Série')+'</h3>'+seriesChart(s.observations,r.indicator_metadata?.unit||'')).join('');
+ else out+=seriesChart(r.observations,r.unit||'');
+ if(Array.isArray(r.discovery?.matches))out+='<h3>Indicadores candidatos</h3><ul>'+r.discovery.matches.slice(0,50).map(s=>'<li><code>'+h(s.code)+'</code> — '+h(s.name)+'</li>').join('')+'</ul>';
+ return out;
+}
 export function readerHTML(m){
- return '<section aria-label="Resposta ao leitor"><h2>Resposta ao leitor</h2><p lang="'+h(m.language||'pt')+'">'+h(m.answer)+'</p>'+seriesChart(m.evidence.observations,m.evidence.unit||'')+'<h3>Fontes</h3>'+(m.sources.length?'<ul>'+m.sources.map(s=>{const u=sourceURL(s.url);return '<li>'+(u?'<a rel="noopener noreferrer" href="'+h(u)+'">'+h(s.name||u)+'</a>':h(s.name||'Fonte'))+' — '+h(s.scope||'')+'</li>';}).join('')+'</ul>':'<p>Não foram obtidas fontes externas nesta execução.</p>')+'<h3>Limitações</h3>'+ (m.limits.length?'<ul>'+m.limits.map(s=>'<li>'+h(s)+'</li>').join('')+'</ul>':'<p>Consultar a evidência técnica para o âmbito exato.</p>')+'</section>';
+ return '<section aria-label="Resposta ao leitor"><h2>Resposta ao leitor</h2><p lang="'+h(m.language||'pt')+'">'+h(m.answer).replace(/\n/g,'<br>')+'</p>'+researchDetails(m)+'<h3>Fontes</h3>'+(m.sources.length?'<ul>'+m.sources.map(s=>{const u=sourceURL(s.url);return '<li>'+(u?'<a rel="noopener noreferrer" href="'+h(u)+'">'+h(s.name||u)+'</a>':h(s.name||'Fonte'))+' — '+h(s.scope||'')+'</li>';}).join('')+'</ul>':'<p>Não foram obtidas fontes externas nesta execução.</p>')+'<h3>Limitações</h3>'+ (m.limits.length?'<ul>'+m.limits.map(s=>'<li>'+h(s)+'</li>').join('')+'</ul>':'<p>Consultar a evidência técnica para o âmbito exato.</p>')+'</section>';
 }
 export function reportHTML(m){
  return '<!doctype html><html lang="pt"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>DECREIA — Relatório científico</title><style>body{font:15px/1.6 system-ui,sans-serif;max-width:850px;margin:48px auto;padding:0 24px;color:#172321}h1,h2,h3{line-height:1.2}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f3f5f4;padding:16px}a{color:#145c4d}small{overflow-wrap:anywhere}@media print{body{margin:0;padding:0}pre{background:none}}</style><main><p>DECREIA / TITAN · DOCUMENTAÇÃO DE EXECUÇÃO</p><h1>Relatório científico</h1><p><strong>Pedido:</strong> '+h(m.request)+'</p><p><strong>Estado:</strong> '+h(m.status)+'</p>'+readerHTML(m)+'<h2>Plano e metodologia registados</h2><pre>'+h(JSON.stringify(m.plan,null,2))+'</pre><h2>Telemetria (ns)</h2><pre>'+h(JSON.stringify(m.timing,null,2))+'</pre><h2>Evidência técnica</h2><pre>'+h(JSON.stringify(m.evidence,null,2))+'</pre><h2>Rastreabilidade</h2><small>Ordem: '+h(m.jobId)+'<br>Revisão: '+h(m.revision)+'<br>SHA-256 do recibo: '+h(m.receiptHash)+'</small></main></html>';
