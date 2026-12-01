@@ -21,6 +21,11 @@ export function reportModel(job){
  case 'INVENTORY':answer='Inventário de '+(r.routes?.length||0)+' rotas registadas.';break;
  default:answer='Estado da execução: '+receipt.status+'. Consulte a evidência técnica; não foi inferida uma conclusão adicional.';
  }
+ const frontiers=Object.values(r.results||{}).filter(x=>x?.origin==='I114_PROOF_FRONTIER').map(x=>x.result);
+ if(frontiers.length){
+   answer=frontiers.map(x=>x.qualification==='INFEASIBLE'?'Fronteira inviável: as rotas fornecidas não cobrem todas as obrigações.':x.complete_coverage===true?'Fronteira de prova: '+x.queries+' investigações, '+x.unique_obligations+' obrigações distintas, custo '+x.cost+' (limite inferior '+x.lower_bound+'). '+(x.qualification==='OPTIMAL_FINITE_MODEL'?'Ótimo demonstrado no modelo fornecido.':'Solução viável; optimalidade ainda não demonstrada.'): 'Fronteira não resolvida.').join('\n');
+   limits.push('O cálculo utiliza custos, cenários e coberturas fornecidos no plano. Não adquire dados externos nem prova a suficiência científica fora desse modelo.');
+ }
  if(receipt.native_status==='ORIGINAL_SUBMOTOR_INVENTORY_INCOMPLETE')limits.push('Inventário dos submotores originais ainda incompleto.');
  if(r.admission)limits.push('Admissão: '+r.admission);
  if(r.reason)limits.push('Motivo técnico: '+r.reason);
