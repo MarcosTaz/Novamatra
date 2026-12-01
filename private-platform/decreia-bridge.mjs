@@ -66,7 +66,7 @@ export function client(config,fetcher=fetch){
  }
  async function dispatch(job){
    // No shell interpolation. The runner independently checks the exact commit.
-   return call('/actions/workflows/'+WORKFLOW+'/dispatches',{method:'POST',body:{ref:'main',inputs:{job_id:job.id,mode:job.mode,command:job.command,expected_commit:job.commit_sha}}});
+   return call('/actions/workflows/'+WORKFLOW+'/dispatches',{method:'POST',body:{ref:'main',inputs:{job_id:job.id,mode:job.mode,command:job.command,expected_commit:job.commit_sha,...(typeof job.public_evidence_seed==='string'&&job.public_evidence_seed!=='[]'?{public_evidence_seed:job.public_evidence_seed}:{})}}});
  }
  async function runFor(job){
    if(job.run_id){const r=await call('/actions/runs/'+job.run_id);return r;}
