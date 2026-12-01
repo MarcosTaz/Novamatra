@@ -15,7 +15,11 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.1.0",
     "helmet": "^8.1.0",
-    "pg": "^8.16.3"
+    "pg": "^8.16.3",
+    "pdfkit": "0.16.0",
+    "docx": "9.5.1",
+    "exceljs": "4.4.0",
+    "adm-zip": "0.5.16"
   },
   "optionalDependencies": {
     "ffmpeg-static": "^5.2.0",
