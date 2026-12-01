@@ -3,6 +3,7 @@ import {consolePage,loginView,dashboardView} from './decreia-view.mjs';
 import {rateLimit} from 'express-rate-limit';
 import {randomSecret,digest,safeCompare,protectPassword,checkPassword,escapeHTML as h} from './security.mjs';
 import {client,settings,normalizeOrder,validId} from './decreia-bridge.mjs';
+import {reportModel,readerHTML,reportHTML,reportText} from './decreia-report.mjs';
 const COOKIE='__Host-nm_decreia';
 const ACTIVE=['DISPATCHING','DISPATCHED','RUNNING','DISPATCH_UNCERTAIN'];
 const RELOADABLE=[...ACTIVE,'RESULT_RETRIEVAL_PENDING'];
@@ -135,12 +136,19 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
  app.get('/decreia/pedidos/:id',actor,protect,wrap(async(req,res)=>{
    const j=await getJob(req.params.id);if(!j)return res.sendStatus(404);
    const retry=['RECEIVED','BLOCKED_CONFIG','BLOCKED_GATE','BLOCKED_CAPACITY'].includes(j.status);
+   const reader=j.result_raw?readerHTML(reportModel(j))+'<p><a class="btn outline" href="/decreia/pedidos/'+h(j.id)+'/relatorio.html">Relatório científico (HTML)</a> <a class="btn outline" href="/decreia/pedidos/'+h(j.id)+'/relatorio.txt">Relatório científico (texto)</a></p>':'';
    const result=j.result_raw?'<h2>Resultado científico</h2><p class="small">SHA-256 do recibo: '+h(j.receipt_sha256)+'</p><p><a class="btn outline" href="/decreia/pedidos/'+h(j.id)+'/resultado">Descarregar JSON original</a></p><pre class="decreia-output">'+h(JSON.stringify(JSON.parse(j.result_raw),null,2))+'</pre>':'<p class="small">Não existe ainda um resultado científico verificado e guardado.</p>';
-   render(req,res,'DECREIA — resultado','<div class="eyebrow">ORDEM · '+h(j.id)+'</div><h1>'+h(labels[j.status]||j.status)+'</h1><p class="small">'+h(j.detail||'')+'</p><p>Revisão: <code>'+h(j.commit_sha||'Ainda não atribuída')+'</code></p><p>Execução: '+h(j.run_id||'—')+'</p><h2>Pedido original</h2><pre class="decreia-output">'+h(j.command||'Inventário')+'</pre>'+timingView(j)+result+(retry?'<form method="post" action="/decreia/pedidos/'+h(j.id)+'/enviar">'+formToken(req)+'<button class="btn">Enviar quando a ligação estiver pronta</button></form>':'')+(RELOADABLE.includes(j.status)?'<div id="decreia-poll" data-id="'+h(j.id)+'" data-status="'+h(j.status)+'"><p class="small">A consultar o estado da execução. Nenhuma nova tarefa é submetida.</p></div>':'')+'<p><a href="/decreia">Voltar ao centro de comando</a></p>',200,RELOADABLE.includes(j.status)?'<script src="/assets/decreia-console.js" defer></script>':'');
+   render(req,res,'DECREIA — resultado','<div class="eyebrow">ORDEM · '+h(j.id)+'</div><h1>'+h(labels[j.status]||j.status)+'</h1><p class="small">'+h(j.detail||'')+'</p><p>Revisão: <code>'+h(j.commit_sha||'Ainda não atribuída')+'</code></p><p>Execução: '+h(j.run_id||'—')+'</p><h2>Pedido original</h2><pre class="decreia-output">'+h(j.command||'Inventário')+'</pre>'+reader+timingView(j)+result+(retry?'<form method="post" action="/decreia/pedidos/'+h(j.id)+'/enviar">'+formToken(req)+'<button class="btn">Enviar quando a ligação estiver pronta</button></form>':'')+(RELOADABLE.includes(j.status)?'<div id="decreia-poll" data-id="'+h(j.id)+'" data-status="'+h(j.status)+'"><p class="small">A consultar o estado da execução. Nenhuma nova tarefa é submetida.</p></div>':'')+'<p><a href="/decreia">Voltar ao centro de comando</a></p>',200,RELOADABLE.includes(j.status)?'<script src="/assets/decreia-console.js" defer></script>':'');
  }));
  app.get('/decreia/pedidos/:id/estado',actor,protect,readLimit,wrap(async(req,res)=>{
    let j=await getJob(req.params.id);if(!j)return res.sendStatus(404);
    j=await syncJob(j);res.json({status:j.status,detail:j.detail,stored:!!j.result_raw});
+ }));
+ for(const format of ['html','txt']) app.get('/decreia/pedidos/:id/relatorio.'+format,actor,protect,wrap(async(req,res)=>{
+   const j=await getJob(req.params.id);if(!j||!j.result_raw)return res.sendStatus(404);
+   const m=reportModel(j);
+   res.set('Content-Disposition','attachment; filename="decreia-'+j.id+'-relatorio.'+format+'"');
+   res.type(format==='html'?'text/html':'text/plain').send(format==='html'?reportHTML(m):reportText(m));
  }));
  app.get('/decreia/pedidos/:id/resultado',actor,protect,wrap(async(req,res)=>{
    const j=await getJob(req.params.id);if(!j||!j.result_raw)return res.sendStatus(404);
