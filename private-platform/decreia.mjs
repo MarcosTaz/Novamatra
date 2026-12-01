@@ -3,6 +3,7 @@ import {consolePage,loginView,dashboardView} from './decreia-view.mjs';
 import {rateLimit} from 'express-rate-limit';
 import {randomSecret,digest,safeCompare,protectPassword,checkPassword,escapeHTML as h} from './security.mjs';
 import {client,settings,normalizeOrder,validId} from './decreia-bridge.mjs';
+import {evidenceSeed} from './decreia-evidence-seed.mjs';
 import {reportModel,readerHTML,reportHTML,reportText} from './decreia-report.mjs';
 import {formats,exportReport} from './decreia-exports.mjs';
 let activeDocumentExports=0;
@@ -76,7 +77,14 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
      return;
    }
    try{
-     await gh.dispatch({...job,commit_sha:commit});
+     let seed='[]';
+     if(job.mode==='natural'&&process.env.DECREIA_EVIDENCE_SEED_ENABLED==='1'){
+       try{
+         const rows=(await query("SELECT id,commit_sha,request_sha256,result_raw,receipt_sha256 FROM nm_decreia_jobs WHERE mode='natural' AND status='RESULT_STORED' AND request_sha256=$1 AND updated_at>now()-interval '6 hours' ORDER BY updated_at DESC LIMIT 5",[job.request_sha256])).rows;
+         seed=evidenceSeed(rows);
+       }catch{/* cache failure is never a scientific execution failure */}
+     }
+     await gh.dispatch({...job,commit_sha:commit,public_evidence_seed:seed});
      await setStatus(job.id,'DISPATCHED');
    }catch(e){
      // A timeout can occur after acceptance. Never repeat an uncertain dispatch.
