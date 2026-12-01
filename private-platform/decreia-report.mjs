@@ -4,6 +4,8 @@ export function reportModel(job){
  const receipt=JSON.parse(job.result_raw),r=receipt.result||{},p=r.plan||{};
  let answer,limits=[];
  switch(receipt.status){
+ case 'ANSWER_SUPPORTED':answer=typeof r.answer==='string'?r.answer:'Resultado com evidência registada.';break;
+ case 'PARTIAL_EVIDENCE':answer=typeof r.answer==='string'?r.answer:'Resultado parcial.';limits.push('A cobertura temporal é incompleta; não é uma conclusão para todo o intervalo.');break;
  case 'CLARIFICATION_REQUIRED':answer=r.question||'É necessário esclarecer o pedido.';break;
  case 'EVIDENCE_REQUIRED':answer='Ainda não é possível determinar uma resposta fundamentada. Faltam dados comparáveis e verificados.';break;
  case 'CLARIFY':answer='O pedido necessita de esclarecimento ou excede a interpretação atualmente disponível.';break;
@@ -21,6 +23,8 @@ export function reportModel(job){
  if(r.admission)limits.push('Admissão: '+r.admission);
  if(r.reason)limits.push('Motivo técnico: '+r.reason);
  const sources=[...(Array.isArray(p.sources)?p.sources.map(s=>({name:s.name,url:s.url,scope:'Fonte potencial: '+(s.scope||'')})):[]),...(Array.isArray(r.discovery?.records)?r.discovery.records.map(s=>({name:s.title,url:s.url,scope:'Metadados bibliográficos; conteúdo não validado'})):[])];
+ if(r.dataset&&typeof r.dataset.url==='string')sources.push({name:r.dataset.name,url:r.dataset.url,scope:r.dataset.scope});
+ if(Array.isArray(r.coverage?.missing_years)&&r.coverage.missing_years.length)limits.push('Anos sem observações: '+r.coverage.missing_years.join(', '));
  return {answer,limits,sources,status:receipt.status,request:job.command||'Inventário',revision:receipt.commit,receiptHash:job.receipt_sha256,jobId:job.id,plan:p,timing:receipt.timing||{},evidence:r};
 }
 function sourceURL(s){try{const u=new URL(s);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
