@@ -24,6 +24,8 @@ export function reportModel(job){
  case 'CANDIDATE_TESTED':answer='Motor candidato testado: '+r.qualification?.passed+'/'+r.qualification?.total+' verificações aprovadas. A admissão permanente continua dependente de revisão.';break;
  case 'CANDIDATE_REFUTED':answer='O motor candidato falhou pelo menos uma verificação. Não foi admitido.';break;
  case 'CANDIDATE_GENERATED':answer='Foi gerado código candidato; a qualificação e a admissão não estão concluídas.';break;
+ case 'UNIQUE_ORDERED_FOUR_BODY_CERTIFIED':{const v=r.discovery||{};answer='Configuração central colinear ordenada de quatro corpos: existência e unicidade demonstradas. Limite racional de erro por coordenada: '+(v.error_radius||'?')+'.';limits.push('A classificação não inclui configurações não colineares.');break;}
+ case 'UNIQUE_EXISTENCE_BOUND_TOO_WIDE':answer='Existência e unicidade no modelo colinear ordenado, mas o intervalo calculado não satisfaz a tolerância solicitada.';break;
  case 'UNIQUE_POSITIVE_ROOT_CERTIFIED':{const v=r.discovery||{};answer='Uma única raiz positiva certificada no intervalo '+JSON.stringify(v.interval||[])+' para a configuração colinear ordenada de três corpos.';limits.push('Não é uma classificação de quatro ou mais corpos.');break;}
  case 'SOLVED_UNIQUE':answer='Solução única certificada: '+JSON.stringify(r.detail?.unique_equality_candidate??r.detail?.solutions??null)+'.';break;
  case 'SOLVED_FINITE':answer='Soluções inteiras enumeradas: '+JSON.stringify(r.detail?.solutions??[])+'.';break;
