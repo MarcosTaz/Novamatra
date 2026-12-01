@@ -35,6 +35,10 @@ async function xlsx(m,raw){
  const timing=sheet('Telemetria',['Métrica','Nanosegundos'],[40,25]);for(const [k,v] of Object.entries(m.timing))if(Number.isFinite(v))timing.addRow([k,v]);
  const cases=sheet('Testes',['Caso','Estado','Tempo (ns)'],[40,30,25]);for(const r of m.evidence.qualification?.cases||[])cases.addRow([safeCell(r.case),safeCell(r.status),Number.isFinite(r.elapsed_ns)?r.elapsed_ns:null]);
  const series=sheet('Observações',['Ano','Valor','Unidade'],[18,25,25]);for(const r of m.evidence.observations||[])if(Number.isInteger(r.year)&&Number.isFinite(r.value))series.addRow([r.year,r.value,safeCell(r.unit||m.evidence.unit||'')]);
+ if(Array.isArray(m.evidence.series)&&m.evidence.series.length>1){
+   const multi=sheet('Séries por entidade',['Entidade','Ano','Valor','Unidade'],[32,18,25,25]);
+   for(const s of m.evidence.series.slice(0,4))for(const r of s.observations||[])if(Number.isInteger(r.year)&&Number.isFinite(r.value))multi.addRow([safeCell(s.country?.name),r.year,r.value,safeCell(r.unit)]);
+ }
  const evidence=sheet('Recibo original',['Parte','JSON'],[15,120]);for(let i=0;i<raw.length;i+=30000)evidence.addRow([i/30000+1,raw.slice(i,i+30000)]);
  return Buffer.from(await w.xlsx.writeBuffer());
 }
@@ -58,6 +62,15 @@ export async function exportReport(format,m,raw){
  if(Array.isArray(secondary?.comparisons))add('dados/comparacao.json',utf(JSON.stringify(secondary.comparisons,null,2)));
  if(typeof dataset?.raw_json==='string'&&sha(utf(dataset.raw_json))===dataset.sha256)add('dados/fonte-original.json',utf(dataset.raw_json));
  if(Array.isArray(m.evidence.observations))add('dados/observacoes.json',utf(JSON.stringify(m.evidence.observations,null,2)));
+ if(Array.isArray(m.evidence.series)&&m.evidence.series.length>1)for(const s of m.evidence.series.slice(0,4)){
+   const code=s.country?.code;if(typeof code!=='string'||!/^[A-Z]{3}$/.test(code))continue;
+   if(typeof s.dataset?.raw_json==='string'&&sha(utf(s.dataset.raw_json))===s.dataset.sha256)add('dados/'+code+'-fonte.json',utf(s.dataset.raw_json));
+   if(Array.isArray(s.observations))add('dados/'+code+'-observacoes.json',utf(JSON.stringify(s.observations,null,2)));
+   const chart=seriesChart(s.observations,m.evidence.indicator_metadata?.unit||'');if(chart)add('dados/'+code+'-serie.svg',utf(chart));
+ }
+ if(Array.isArray(m.evidence.discovery?.provenance))for(const [i,s] of m.evidence.discovery.provenance.entries()){
+   if(typeof s.raw_json==='string'&&sha(utf(s.raw_json))===s.sha256)add('fontes/bibliografia-'+i+'.json',utf(s.raw_json));
+ }
  add('recibo.json',utf(raw));add('relatorio.html',utf(reportHTML(m)));add('relatorio.txt',utf(reportText(m)));
  for(const f of ['pdf','docx','xlsx'])add('relatorio.'+f,await exportReport(f,m,raw));
  add('telemetria.svg',utf(svg(m)));
