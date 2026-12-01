@@ -24,6 +24,7 @@ export function reportModel(job){
  case 'CANDIDATE_TESTED':answer='Motor candidato testado: '+r.qualification?.passed+'/'+r.qualification?.total+' verificações aprovadas. A admissão permanente continua dependente de revisão.';break;
  case 'CANDIDATE_REFUTED':answer='O motor candidato falhou pelo menos uma verificação. Não foi admitido.';break;
  case 'CANDIDATE_GENERATED':answer='Foi gerado código candidato; a qualificação e a admissão não estão concluídas.';break;
+ case 'UNIQUE_POSITIVE_ROOT_CERTIFIED':{const v=r.discovery||{};answer='Uma única raiz positiva certificada no intervalo '+JSON.stringify(v.interval||[])+' para a configuração colinear ordenada de três corpos.';limits.push('Não é uma classificação de quatro ou mais corpos.');break;}
  case 'SOLVED_UNIQUE':answer='Solução única certificada: '+JSON.stringify(r.detail?.unique_equality_candidate??r.detail?.solutions??null)+'.';break;
  case 'SOLVED_FINITE':answer='Soluções inteiras enumeradas: '+JSON.stringify(r.detail?.solutions??[])+'.';break;
  case 'NO_WITNESS_WITHIN_BOUND':{const v=r.discovery||{};answer='Nenhum paralelepípedo perfeito encontrado no domínio de arestas até '+(v.max_edge??'?')+'. Foram verificados '+(v.primitive_euler_bricks??'?')+' candidatos primitivos com diagonais de face inteiras.';limits.push('Exclusão limitada ao intervalo pesquisado; não demonstra inexistência global.');break;}
