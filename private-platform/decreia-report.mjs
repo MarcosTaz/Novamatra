@@ -8,6 +8,7 @@ export function reportModel(job){
  case 'ANSWER_SUPPORTED':answer=typeof r.answer==='string'?r.answer:'Resultado com evidência registada.';break;
  case 'PARTIAL_EVIDENCE':answer=typeof r.answer==='string'?r.answer:'Resultado parcial.';limits.push('A cobertura temporal é incompleta; não é uma conclusão para todo o intervalo.');break;
  case 'CLARIFICATION_REQUIRED':answer=r.question||'É necessário esclarecer o pedido.';break;
+ case 'RELATIONAL_EVIDENCE_REQUIRED':{const v=r.plan||{};answer='Relação identificada entre '+JSON.stringify(v.entities||[])+' quanto à propriedade '+(v.property||'(a especificar)')+'. '+(r.question||'');limits.push('A interpretação é uma hipótese; ainda não existem observações comparáveis para confirmar ou refutar a relação.');break;}
  case 'RESEARCH_PLAN_READY':answer='Plano de investigação preparado localmente. '+(r.question||'');limits.push('Ainda não foram obtidos dados científicos qualificados.');break;
  case 'INCONSISTENT':{const p=r.detail?.contradictions?.[0];answer=p?.kind==='BETWEEN_CONSECUTIVE_INTEGER_POWERS'?'O sistema não tem solução inteira: '+p.lower+' < '+p.absolute_value+' < '+p.upper+'; não existe raiz inteira de ordem '+p.power+'.':'O motor identificou uma contradição. Consulte a demonstração técnica.';break;}
  case 'EVIDENCE_REQUIRED':answer='Ainda não é possível determinar uma resposta fundamentada. Faltam dados comparáveis e verificados.';break;
