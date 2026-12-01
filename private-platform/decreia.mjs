@@ -5,6 +5,8 @@ import {randomSecret,digest,safeCompare,protectPassword,checkPassword,escapeHTML
 import {client,settings,normalizeOrder,validId} from './decreia-bridge.mjs';
 import {reportModel,readerHTML,reportHTML,reportText} from './decreia-report.mjs';
 import {formats,exportReport} from './decreia-exports.mjs';
+let activeDocumentExports=0;
+const documentExportLimit=Math.min(2,Math.max(1,Number.parseInt(process.env.DECREIA_DOCUMENT_MAX_ACTIVE||'1',10)||1));
 const COOKIE='__Host-nm_decreia';
 const ACTIVE=['DISPATCHING','DISPATCHED','RUNNING','DISPATCH_UNCERTAIN'];
 const RELOADABLE=[...ACTIVE,'RESULT_RETRIEVAL_PENDING'];
@@ -154,10 +156,15 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
  app.get('/decreia/pedidos/:id/documento/:format',actor,protect,readLimit,wrap(async(req,res)=>{
    const format=req.params.format;if(!Object.hasOwn(formats,format))return res.sendStatus(404);
    const j=await getJob(req.params.id);if(!j||!j.result_raw)return res.sendStatus(404);
-   const data=await exportReport(format,reportModel(j),j.result_raw);
-   res.set('Cache-Control','private, no-store');
-   res.set('Content-Disposition','attachment; filename="decreia-'+j.id+'.'+format+'"');
-   res.type(formats[format]).send(data);
+   if(activeDocumentExports>=documentExportLimit)return res.status(429).send('Existe outra exportação em curso. Tente novamente.');
+   activeDocumentExports++;
+   try{
+     const data=await exportReport(format,reportModel(j),j.result_raw);
+     res.set('Cache-Control','private, no-store');
+     res.set('Content-Disposition','attachment; filename="decreia-'+j.id+'.'+format+'"');
+     res.type(formats[format]).send(data);
+   }finally{activeDocumentExports--;}
+
  }));
  app.get('/decreia/pedidos/:id/resultado',actor,protect,wrap(async(req,res)=>{
    const j=await getJob(req.params.id);if(!j||!j.result_raw)return res.sendStatus(404);
