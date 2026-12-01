@@ -1,5 +1,6 @@
 // Evidence-first reader report. All receipt text remains data, never markup.
 import {escapeHTML as h} from './security.mjs';
+import {seriesChart} from './decreia-chart.mjs';
 export function reportModel(job){
  const receipt=JSON.parse(job.result_raw),r=receipt.result||{},p=r.plan||{};
  let answer,limits=[];
@@ -25,11 +26,15 @@ export function reportModel(job){
  const sources=[...(Array.isArray(p.sources)?p.sources.map(s=>({name:s.name,url:s.url,scope:'Fonte potencial: '+(s.scope||'')})):[]),...(Array.isArray(r.discovery?.records)?r.discovery.records.map(s=>({name:s.title,url:s.url,scope:'Metadados bibliográficos; conteúdo não validado'})):[])];
  if(r.dataset&&typeof r.dataset.url==='string')sources.push({name:r.dataset.name,url:r.dataset.url,scope:r.dataset.scope});
  if(Array.isArray(r.coverage?.missing_years)&&r.coverage.missing_years.length)limits.push('Anos sem observações: '+r.coverage.missing_years.join(', '));
- return {answer,limits,sources,status:receipt.status,request:job.command||'Inventário',revision:receipt.commit,receiptHash:job.receipt_sha256,jobId:job.id,plan:p,timing:receipt.timing||{},evidence:r};
+ const secondary=r.cross_source;
+ if(secondary?.url)sources.push({name:secondary.name,url:secondary.url,scope:secondary.scope});
+ if(secondary?.status==='COMPARED')limits.push('Comparação de fontes: '+secondary.overlap+' anos comuns; diferença absoluta máxima de '+secondary.max_abs_difference+'. Definições e proveniência de origem podem diferir.');
+ else if(secondary?.status==='SOURCE_UNAVAILABLE')limits.push('A segunda fonte não estava disponível; a conclusão baseia-se na fonte principal.');
+ return {language:['pt','en','es','fr','de','it'].includes(r.language)?r.language:'pt',answer,limits,sources,status:receipt.status,request:job.command||'Inventário',revision:receipt.commit,receiptHash:job.receipt_sha256,jobId:job.id,plan:p,timing:receipt.timing||{},evidence:r};
 }
 function sourceURL(s){try{const u=new URL(s);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
 export function readerHTML(m){
- return '<section aria-label="Resposta ao leitor"><h2>Resposta ao leitor</h2><p>'+h(m.answer)+'</p><h3>Fontes</h3>'+(m.sources.length?'<ul>'+m.sources.map(s=>{const u=sourceURL(s.url);return '<li>'+(u?'<a rel="noopener noreferrer" href="'+h(u)+'">'+h(s.name||u)+'</a>':h(s.name||'Fonte'))+' — '+h(s.scope||'')+'</li>';}).join('')+'</ul>':'<p>Não foram obtidas fontes externas nesta execução.</p>')+'<h3>Limitações</h3>'+ (m.limits.length?'<ul>'+m.limits.map(s=>'<li>'+h(s)+'</li>').join('')+'</ul>':'<p>Consultar a evidência técnica para o âmbito exato.</p>')+'</section>';
+ return '<section aria-label="Resposta ao leitor"><h2>Resposta ao leitor</h2><p lang="'+h(m.language||'pt')+'">'+h(m.answer)+'</p>'+seriesChart(m.evidence.observations,m.evidence.unit||'')+'<h3>Fontes</h3>'+(m.sources.length?'<ul>'+m.sources.map(s=>{const u=sourceURL(s.url);return '<li>'+(u?'<a rel="noopener noreferrer" href="'+h(u)+'">'+h(s.name||u)+'</a>':h(s.name||'Fonte'))+' — '+h(s.scope||'')+'</li>';}).join('')+'</ul>':'<p>Não foram obtidas fontes externas nesta execução.</p>')+'<h3>Limitações</h3>'+ (m.limits.length?'<ul>'+m.limits.map(s=>'<li>'+h(s)+'</li>').join('')+'</ul>':'<p>Consultar a evidência técnica para o âmbito exato.</p>')+'</section>';
 }
 export function reportHTML(m){
  return '<!doctype html><html lang="pt"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>DECREIA — Relatório científico</title><style>body{font:15px/1.6 system-ui,sans-serif;max-width:850px;margin:48px auto;padding:0 24px;color:#172321}h1,h2,h3{line-height:1.2}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f3f5f4;padding:16px}a{color:#145c4d}small{overflow-wrap:anywhere}@media print{body{margin:0;padding:0}pre{background:none}}</style><main><p>DECREIA / TITAN · DOCUMENTAÇÃO DE EXECUÇÃO</p><h1>Relatório científico</h1><p><strong>Pedido:</strong> '+h(m.request)+'</p><p><strong>Estado:</strong> '+h(m.status)+'</p>'+readerHTML(m)+'<h2>Plano e metodologia registados</h2><pre>'+h(JSON.stringify(m.plan,null,2))+'</pre><h2>Telemetria (ns)</h2><pre>'+h(JSON.stringify(m.timing,null,2))+'</pre><h2>Evidência técnica</h2><pre>'+h(JSON.stringify(m.evidence,null,2))+'</pre><h2>Rastreabilidade</h2><small>Ordem: '+h(m.jobId)+'<br>Revisão: '+h(m.revision)+'<br>SHA-256 do recibo: '+h(m.receiptHash)+'</small></main></html>';
