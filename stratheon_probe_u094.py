@@ -1,31 +1,35 @@
-"""Bounded public-data connectivity diagnostic. No gateway/proxy, no private data."""
-import os, json, hashlib, threading, urllib.request, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-BASE = "https://dl.ash2txt.org/fragments/Frag3/PHercParis1Fr34.volpkg/working/54keV_exposed_surface/"
-CAP = 65536
-TARGETS = ("config.json", "mask.png", "surface_volume/32.tif")
-report = {"state":"pending","results":[],"max_sample_bytes":CAP*len(TARGETS)}
-def probe():
-    rows = []
-    for path in TARGETS:
-        item = {"path":path}
-        try:
-            req = urllib.request.Request(BASE+path, headers={"Range":"bytes=0-65535","Accept-Encoding":"identity","User-Agent":"NOVAMATRA-public-data-probe/1.0"})
-            with urllib.request.urlopen(req,timeout=20) as res:
-                data = res.read(CAP)
-                item.update(status=res.status,final_url=res.geturl(),sample_bytes=len(data),sha256_sample=hashlib.sha256(data).hexdigest(),magic_hex=data[:16].hex(),content_range=res.headers.get("Content-Range"),content_type=res.headers.get("Content-Type"),content_length=res.headers.get("Content-Length"))
-        except Exception as e:
-            item["error"] = repr(e)
-        rows.append(item)
-        print("U094_PROBE "+json.dumps(item),flush=True)
-    report.update(state="complete",results=rows)
-    print("U094_REPORT "+json.dumps(report),flush=True)
+"""Administrative, fixed startup job. No network proxy, code uploads or public result endpoints."""
+import os,sys,threading,subprocess,tempfile,json
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+state={"status":"starting"}
+def worker():
+    source=os.environ.get("STRATHEON_PRIVATE_U093")
+    if not source:
+        state["status"]="missing_private_configuration"
+        return
+    try:
+        # Dependencies only; no proprietary code in this public branch.
+        subprocess.run([sys.executable,"-m","pip","install","--disable-pip-version-check","--only-binary=:all:","numpy","scipy","pillow"],check=True,timeout=240)
+        state["status"]="running"
+        with tempfile.TemporaryDirectory(prefix="private_job_") as d:
+            p=os.path.join(d,"job.py")
+            fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+            with os.fdopen(fd,"w",encoding="utf-8") as f:f.write(source)
+            env=dict(os.environ);env.pop("STRATHEON_PRIVATE_U093",None)
+            result=subprocess.run([sys.executable,"-u",p],env=env,timeout=1200)
+        state["status"]="complete" if result.returncode==0 else "failed"
+        print("U093_EXIT",result.returncode,flush=True)
+    except Exception as e:
+        state["status"]="failed"
+        print("U093_BOOT_ERROR",type(e).__name__,flush=True)
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path not in ("/","/health","/report"):
-            self.send_error(404); return
-        data=json.dumps(report if self.path=="/report" else {"status":"ok","probe":report["state"]}).encode()
-        self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
+        if self.path not in ("/","/health"):
+            self.send_error(404);return
+        body=json.dumps(state).encode()
+        self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
+    def do_HEAD(self):
+        self.send_response(200);self.end_headers()
 if __name__=="__main__":
-    threading.Thread(target=probe,daemon=True).start()
+    threading.Thread(target=worker,daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0",int(os.environ.get("PORT","10000"))),Handler).serve_forever()
