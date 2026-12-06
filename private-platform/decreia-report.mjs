@@ -21,6 +21,15 @@ export function reportModel(job){
  case 'CONDITIONAL_PRIMITIVE_PROVEN':{const v=r.discovery?.conditional_result||{};answer='Implicação condicional demonstrada no modelo: '+(v.before??'?')+' obrigações reduzidas a '+(v.after??'?')+', com custo '+(v.cost??'?')+'.';limits.push('A equivalência é garantida apenas para os custos não negativos e o limite de custo especificado no modelo.');break;}
  case 'PRIMITIVE_PROVEN':answer='Regra matemática selecionada e demonstrada: '+(r.discovery?.theorem||'')+' Foram avaliadas '+(r.discovery?.grammar_size||0)+' regras candidatas; '+(r.discovery?.refuted_rules||0)+' refutadas.';limits.push('Síntese limitada à gramática booleana indicada; não constitui prova de originalidade científica mundial.');break;
  case 'ALGORITHM_POLICY_QUALIFIED':answer='Política algorítmica qualificada automaticamente: '+JSON.stringify(r.discovery?.policy||{})+'. Validação reservada: '+(r.discovery?.heldout?.checked||0)+' problemas; falhas: '+(r.discovery?.heldout?.failures?.length||0)+'.';limits.push('Seleção limitada a combinações de primitivas algorítmicas existentes. Não demonstra invenção autónoma irrestrita nem aceleração de rede.');break;
+ case 'OPEN_MISSION_QUALIFIED':
+ case 'OPEN_MISSION_NO_ADVANTAGE':
+ case 'OPEN_MISSION_REFUTED':
+ case 'OPEN_MISSION_DOMAIN_UNRESOLVED':
+   answer=typeof r.answer==='string'?r.answer:'Missão registada; consulte o estado da investigação.';
+   limits.push('Investigação limitada a famílias algorítmicas qualificadas; não equivale a uma descoberta original mundial nem a uma pontuação oficial.');
+   if(r.discovery?.metric)limits.push('Métrica: '+r.discovery.metric);
+   if(r.discovery?.automatic_admission===false)limits.push('O algoritmo candidato não foi instalado automaticamente.');
+   break;
  case 'ALGORITHM_POLICY_REJECTED':answer='Nenhuma política selecionada satisfez a qualificação. A estratégia anterior é preservada.';break;
  case 'INDICATORS_DISCOVERED':answer=typeof r.answer==='string'?r.answer:'Foram localizados indicadores candidatos.';break;
  case 'SOURCE_UNAVAILABLE':answer='A fonte externa não ficou acessível nesta execução.';break;
@@ -70,6 +79,7 @@ function researchDetails(m){
  const r=m.evidence;let out='';
  if(Array.isArray(r.series)&&r.series.length>1)out+=r.series.slice(0,4).map(s=>'<h3>'+h(s.country?.name||'Série')+'</h3>'+seriesChart(s.observations,r.indicator_metadata?.unit||'')).join('');
  else out+=seriesChart(r.observations,r.unit||'');
+ if(r.plan?.intent==='OPEN_ALGORITHM_MISSION'&&r.discovery?.heldout){const d=r.discovery;out+='<h3>Experiência algorítmica</h3><dl><dt>Variantes avaliadas</dt><dd>'+h(d.candidates)+'</dd><dt>Casos reservados</dt><dd>'+h(d.heldout.checked)+'</dd><dt>Falhas</dt><dd>'+h(d.heldout.failures.length)+'</dd><dt>Custo de referência</dt><dd>'+h(d.baseline_heldout.work)+'</dd><dt>Custo candidato</dt><dd>'+h(d.heldout.work)+'</dd><dt>Redução do custo lógico</dt><dd>'+h(d.work_reduction_pct)+'%</dd></dl><h3>Algoritmo candidato</h3><ol>'+d.algorithm.map(a=>'<li>'+h(a)+'</li>').join('')+'</ol>';}
  if(Array.isArray(r.discovery?.matches))out+='<h3>Indicadores candidatos</h3><ul>'+r.discovery.matches.slice(0,50).map(s=>'<li><code>'+h(s.code)+'</code> — '+h(s.name)+'</li>').join('')+'</ul>';
  return out;
 }

@@ -34,3 +34,9 @@ test('proof frontier report distinguishes bounded feasibility from optimality',(
  assert.match(model('INFEASIBLE',false).answer,/inviável/);
  assert.match(model('OPTIMAL_FINITE_MODEL').limits.join(' '),/Não adquire dados externos/);
 });
+
+test('open missions report actual bounded results, not global novelty',()=>{
+ const m=reportModel(job('OPEN_MISSION_QUALIFIED',{answer:'Investigação executada',plan:{intent:'OPEN_ALGORITHM_MISSION'},discovery:{candidates:16,heldout:{checked:72,failures:[],work:20},baseline_heldout:{work:30},work_reduction_pct:33.33,algorithm:['gcd','<script>'],metric:'logical work, not timing',automatic_admission:false}}));
+ assert.match(m.answer,/Investigação executada/);assert.match(readerHTML(m),/72/);assert.match(readerHTML(m),/33.33%/);assert.doesNotMatch(readerHTML(m),/<script>/);assert.match(m.limits.join(' '),/não foi instalado/);
+ const n=reportModel(job('OPEN_MISSION_DOMAIN_UNRESOLVED',{answer:'Alvo ainda não traduzido'}));assert.match(n.answer,/Alvo ainda/);
+});
