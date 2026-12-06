@@ -19,7 +19,8 @@
     "pdfkit": "0.16.0",
     "docx": "9.5.1",
     "exceljs": "4.4.0",
-    "adm-zip": "0.5.16"
+    "adm-zip": "0.5.16",
+    "busboy": "1.6.0"
   },
   "optionalDependencies": {
     "ffmpeg-static": "^5.2.0",

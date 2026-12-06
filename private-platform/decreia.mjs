@@ -1,3 +1,4 @@
+import {initializeIntake,multipartIntake,scopeFor,storeAttachedOrder,listFiles,readFile,deleteFiles,attachmentView} from './decreia-intake.mjs';
 import {refreshSources,observatoryView,consultation} from './decreia-observatory.mjs';
 import {randomUUID} from 'node:crypto';
 import {consolePage,loginView,dashboardView} from './decreia-view.mjs';
@@ -13,7 +14,7 @@ import {residentSettings,residentReady,residentExecute} from './decreia-resident
 const COOKIE='__Host-nm_decreia';
 const ACTIVE=['DISPATCHING','DISPATCHED','RUNNING','DISPATCH_UNCERTAIN','RESIDENT_RUNNING'];
 const RELOADABLE=[...ACTIVE.filter(s=>s!=='RESIDENT_RUNNING'),'RESIDENT_RUNNING','RESULT_RETRIEVAL_PENDING'];
-const labels={RESIDENT_RUNNING:'Execução residente em curso',RESIDENT_UNCERTAIN:'Recibo residente incerto — não duplicar',RECEIVED:'Registado',BLOCKED_CONFIG:'Ligação científica por configurar',BLOCKED_GATE:'Revisão por qualificar / ligação indisponível',BLOCKED_CAPACITY:'Limite de pedidos ativos',DISPATCHING:'A enviar',DISPATCHED:'Enviado ao motor',RUNNING:'Em execução',DISPATCH_UNCERTAIN:'Envio incerto — não duplicar',RESULT_RETRIEVAL_PENDING:'Execução terminada — recibo por verificar',RESULT_STORED:'Resultado guardado',RUN_FAILED:'Execução falhou',REJECTED:'Pedido recusado'};
+const labels={ATTACHMENTS_STORED:'Anexos recebidos — análise pendente',RESIDENT_RUNNING:'Execução residente em curso',RESIDENT_UNCERTAIN:'Recibo residente incerto — não duplicar',RECEIVED:'Registado',BLOCKED_CONFIG:'Ligação científica por configurar',BLOCKED_GATE:'Revisão por qualificar / ligação indisponível',BLOCKED_CAPACITY:'Limite de pedidos ativos',DISPATCHING:'A enviar',DISPATCHED:'Enviado ao motor',RUNNING:'Em execução',DISPATCH_UNCERTAIN:'Envio incerto — não duplicar',RESULT_RETRIEVAL_PENDING:'Execução terminada — recibo por verificar',RESULT_STORED:'Resultado guardado',RUN_FAILED:'Execução falhou',REJECTED:'Pedido recusado'};
 function timingView(job){
  if(!job.result_raw)return '';
  const receipt=JSON.parse(job.result_raw),t=receipt.timing;
@@ -28,6 +29,7 @@ export async function initializeDecreia(query){
  await query('CREATE TABLE IF NOT EXISTS nm_decreia_sessions (id_digest text PRIMARY KEY,csrf text NOT NULL,expires_at timestamptz NOT NULL)');
  await query('CREATE TABLE IF NOT EXISTS nm_decreia_jobs (id uuid PRIMARY KEY,mode text NOT NULL CHECK(mode IN (\'natural\',\'plan\',\'inventory\')),command text NOT NULL,request_sha256 text NOT NULL,commit_sha text,run_id bigint,status text NOT NULL,detail text,result_raw text,receipt_sha256 text,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now())');
  await query('CREATE INDEX IF NOT EXISTS nm_decreia_jobs_created ON nm_decreia_jobs(created_at DESC)');
+ await initializeIntake(query);
 }
 export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,csrf,limit,audit}){
  const sendLimit=rateLimit({windowMs:600000,limit:6,standardHeaders:'draft-7',legacyHeaders:false});
@@ -45,8 +47,9 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
    next();
  });
  const protect=(req,res,next)=>req.decreiaActor?next():res.redirect(303,'/decreia/entrar');
- const verifyCsrf=(req,res,next)=>req.decreiaActor&&typeof req.body._csrf==='string'&&safeCompare(req.decreiaActor.csrf,req.body._csrf)?next():res.sendStatus(403);
+ const verifyCsrf=(req,res,next)=>req.decreiaActor&&typeof req.body?._csrf==='string'&&safeCompare(req.decreiaActor.csrf,req.body._csrf)?next():res.sendStatus(403);
  const getJob=async id=>validId(id)?(await query('SELECT * FROM nm_decreia_jobs WHERE id=$1',[id])).rows[0]:null;
+ const visibleJob=async(req,id)=>{const j=await getJob(id);return j&&(!j.attachment_scope||req.decreiaActor.kind==='owner'||j.attachment_scope===scopeFor(req.decreiaActor))?j:null;};
  const setStatus=(id,status,detail=null)=>query('UPDATE nm_decreia_jobs SET status=$2,detail=$3,updated_at=now() WHERE id=$1 AND result_raw IS NULL',[id,status,detail]);
  async function dispatchJob(job){
    const cfg=settings();
@@ -147,11 +150,17 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
    res.redirect(303,'/decreia/observatorio');
  }));
  app.get('/decreia',actor,protect,wrap(async(req,res)=>{
-   const rows=(await query('SELECT id,mode,status,detail,created_at FROM nm_decreia_jobs ORDER BY created_at DESC LIMIT 100')).rows;
+   const rows=(await query("SELECT id,mode,status,detail,created_at FROM nm_decreia_jobs WHERE attachment_scope IS NULL OR attachment_scope=$1 OR $1='owner' ORDER BY created_at DESC LIMIT 100",[scopeFor(req.decreiaActor)])).rows;
    render(req,res,'DECREIA — consola',dashboardView(rows,Boolean(settings()),formToken(req),randomUUID(),req.decreiaActor.kind==='owner',labels,consultation(req.query.challenge))+'<p><a class="btn outline" href="/decreia/memoria">Memória científica</a></p>');
  }));
- app.post('/decreia/pedidos',actor,protect,verifyCsrf,sendLimit,wrap(async(req,res)=>{
+ app.post('/decreia/pedidos',actor,protect,sendLimit,multipartIntake,verifyCsrf,wrap(async(req,res)=>{
    if(!validId(req.body.id))return res.sendStatus(400);
+   if(req.decreiaFiles?.length){
+     let saved;try{saved=await storeAttachedOrder(pool,{id:req.body.id,command:req.body.command??'',scope:scopeFor(req.decreiaActor),files:req.decreiaFiles});}catch(e){if(e.message==='STORAGE_QUOTA')return render(req,res,'Armazenamento cheio','<h1>Limite privado de armazenamento atingido.</h1><p>Elimina anexos que já não são necessários.</p>',413);if(['UPLOAD_LIMIT','REQUEST_LIMIT','ACCESS_SCOPE'].includes(e.message))return res.sendStatus(400);throw e;}
+     if(!saved.allowed)return res.sendStatus(409);
+     if(saved.created)await audit('decreia_attachment_order','job',req.body.id);
+     return res.redirect(303,'/decreia/pedidos/'+req.body.id);
+   }
    let order;try{order=normalizeOrder(req.body.mode,req.body.command||'');}catch(e){return render(req,res,'Ordem inválida','<h1>Ordem fora do contrato científico.</h1><a href="/decreia">Voltar</a>',400);}
    const id=req.body.id;
    const inserted=await query("INSERT INTO nm_decreia_jobs(id,mode,command,request_sha256,status) VALUES($1,$2,$3,$4,'RECEIVED') ON CONFLICT(id) DO NOTHING RETURNING *",[id,order.mode,order.command,order.digest]);
@@ -159,7 +168,7 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
    res.redirect(303,'/decreia/pedidos/'+id);
  }));
  app.post('/decreia/pedidos/:id/enviar',actor,protect,verifyCsrf,sendLimit,wrap(async(req,res)=>{
-   const j=await getJob(req.params.id);if(!j)return res.sendStatus(404);
+   const j=await visibleJob(req,req.params.id);if(!j)return res.sendStatus(404);
    if(['RECEIVED','BLOCKED_CONFIG','BLOCKED_GATE','BLOCKED_CAPACITY'].includes(j.status))await dispatchJob(j);
    res.redirect(303,'/decreia/pedidos/'+j.id);
  }));
@@ -175,25 +184,35 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
    render(req,res,'DECREIA — memória científica','<div class="eyebrow">KNOWLEDGE GATEWAY</div><h1>Memória científica</h1><p>Arquivo cumulativo das investigações guardadas, com integridade do recibo reavaliada. Integridade não equivale a validação científica externa; não há reutilização automática de conclusões.</p>'+ (items||'<p>Sem registos nesta página.</p>')+'<p>'+(page>1?'<a href="/decreia/memoria?page='+(page-1)+'">Anterior</a> · ':'')+(rows.length===10&&page<1000?'<a href="/decreia/memoria?page='+(page+1)+'">Seguinte</a> · ':'')+'<a href="/decreia">Voltar</a></p>');
  }));
  app.get('/decreia/pedidos/:id',actor,protect,wrap(async(req,res)=>{
-   const j=await getJob(req.params.id);if(!j)return res.sendStatus(404);
+   const j=await visibleJob(req,req.params.id);if(!j)return res.sendStatus(404);
    const retry=['RECEIVED','BLOCKED_CONFIG','BLOCKED_GATE','BLOCKED_CAPACITY'].includes(j.status);
+   const attachments=j.attachment_scope?attachmentView(j,await listFiles(query,j.id,scopeFor(req.decreiaActor)),formToken(req)):'';
    const reader=j.result_raw?readerHTML(reportModel(j))+'<p><a class="btn outline" href="/decreia/pedidos/'+h(j.id)+'/relatorio.html">Relatório científico (HTML)</a> <a class="btn outline" href="/decreia/pedidos/'+h(j.id)+'/relatorio.txt">Relatório científico (texto)</a> '+Object.keys(formats).map(format=>'<a class="btn outline" href="/decreia/pedidos/'+h(j.id)+'/documento/'+format+'">'+format.toUpperCase()+'</a>').join(' ')+'</p>':'';
    const result=j.result_raw?'<h2>Resultado científico</h2><p class="small">SHA-256 do recibo: '+h(j.receipt_sha256)+'</p><p><a class="btn outline" href="/decreia/pedidos/'+h(j.id)+'/resultado">Descarregar JSON original</a></p><pre class="decreia-output">'+h(JSON.stringify(JSON.parse(j.result_raw),null,2))+'</pre>':'<p class="small">Não existe ainda um resultado científico verificado e guardado.</p>';
-   render(req,res,'DECREIA — resultado','<div class="eyebrow">ORDEM · '+h(j.id)+'</div><h1>'+h(labels[j.status]||j.status)+'</h1><p class="small">'+h(j.detail||'')+'</p><p>Revisão: <code>'+h(j.commit_sha||'Ainda não atribuída')+'</code></p><p>Execução: '+h(j.run_id||'—')+'</p><h2>Pedido original</h2><pre class="decreia-output">'+h(j.command||'Inventário')+'</pre>'+reader+timingView(j)+result+(retry?'<form method="post" action="/decreia/pedidos/'+h(j.id)+'/enviar">'+formToken(req)+'<button class="btn">Enviar quando a ligação estiver pronta</button></form>':'')+(RELOADABLE.includes(j.status)?'<div id="decreia-poll" data-id="'+h(j.id)+'" data-status="'+h(j.status)+'"><p class="small">A consultar o estado da execução. Nenhuma nova tarefa é submetida.</p></div>':'')+'<p><a href="/decreia">Voltar ao centro de comando</a></p>',200,RELOADABLE.includes(j.status)?'<script src="/assets/decreia-console.js" defer></script>':'');
+   render(req,res,'DECREIA — resultado','<div class="eyebrow">ORDEM · '+h(j.id)+'</div><h1>'+h(labels[j.status]||j.status)+'</h1><p class="small">'+h(j.detail||'')+'</p><p>Revisão: <code>'+h(j.commit_sha||'Ainda não atribuída')+'</code></p><p>Execução: '+h(j.run_id||'—')+'</p><h2>Pedido original</h2><pre class="decreia-output">'+h(j.command||'Inventário')+'</pre>' +attachments+reader+timingView(j)+result+(retry?'<form method="post" action="/decreia/pedidos/'+h(j.id)+'/enviar">'+formToken(req)+'<button class="btn">Enviar quando a ligação estiver pronta</button></form>':'')+(RELOADABLE.includes(j.status)?'<div id="decreia-poll" data-id="'+h(j.id)+'" data-status="'+h(j.status)+'"><p class="small">A consultar o estado da execução. Nenhuma nova tarefa é submetida.</p></div>':'')+'<p><a href="/decreia">Voltar ao centro de comando</a></p>',200,RELOADABLE.includes(j.status)?'<script src="/assets/decreia-console.js" defer></script>':'');
+ }));
+ app.get('/decreia/pedidos/:id/anexos/:ordinal',actor,protect,readLimit,wrap(async(req,res)=>{
+   const j=await visibleJob(req,req.params.id);if(!j||!j.attachment_scope||!/^[1-5]$/.test(req.params.ordinal))return res.sendStatus(404);
+   const f=await readFile(query,j.id,Number(req.params.ordinal),scopeFor(req.decreiaActor));if(!f)return res.sendStatus(404);
+   res.set('Cache-Control','private, no-store');res.set('X-Content-Type-Options','nosniff');res.attachment(f.filename);res.type('application/octet-stream').send(f.payload);
+ }));
+ app.post('/decreia/pedidos/:id/anexos/eliminar',actor,protect,verifyCsrf,sendLimit,wrap(async(req,res)=>{
+   const j=await visibleJob(req,req.params.id);if(!j||!j.attachment_scope)return res.sendStatus(404);
+   await deleteFiles(query,j.id,scopeFor(req.decreiaActor));await audit('decreia_attachments_deleted','job',j.id);res.redirect(303,'/decreia/pedidos/'+j.id);
  }));
  app.get('/decreia/pedidos/:id/estado',actor,protect,readLimit,wrap(async(req,res)=>{
-   let j=await getJob(req.params.id);if(!j)return res.sendStatus(404);
+   let j=await visibleJob(req,req.params.id);if(!j)return res.sendStatus(404);
    j=await syncJob(j);res.json({status:j.status,detail:j.detail,stored:!!j.result_raw});
  }));
  for(const format of ['html','txt']) app.get('/decreia/pedidos/:id/relatorio.'+format,actor,protect,wrap(async(req,res)=>{
-   const j=await getJob(req.params.id);if(!j||!j.result_raw)return res.sendStatus(404);
+   const j=await visibleJob(req,req.params.id);if(!j||!j.result_raw)return res.sendStatus(404);
    const m=reportModel(j);
    res.set('Content-Disposition','attachment; filename="decreia-'+j.id+'-relatorio.'+format+'"');
    res.type(format==='html'?'text/html':'text/plain').send(format==='html'?reportHTML(m):reportText(m));
  }));
  app.get('/decreia/pedidos/:id/documento/:format',actor,protect,readLimit,wrap(async(req,res)=>{
    const format=req.params.format;if(!Object.hasOwn(formats,format))return res.sendStatus(404);
-   const j=await getJob(req.params.id);if(!j||!j.result_raw)return res.sendStatus(404);
+   const j=await visibleJob(req,req.params.id);if(!j||!j.result_raw)return res.sendStatus(404);
    if(activeDocumentExports>=documentExportLimit)return res.status(429).send('Existe outra exportação em curso. Tente novamente.');
    activeDocumentExports++;
    try{
@@ -205,7 +224,7 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
 
  }));
  app.get('/decreia/pedidos/:id/resultado',actor,protect,wrap(async(req,res)=>{
-   const j=await getJob(req.params.id);if(!j||!j.result_raw)return res.sendStatus(404);
+   const j=await visibleJob(req,req.params.id);if(!j||!j.result_raw)return res.sendStatus(404);
    res.set('Content-Disposition','attachment; filename="decreia-'+j.id+'.json"');res.type('application/json').send(j.result_raw);
  }));
 }

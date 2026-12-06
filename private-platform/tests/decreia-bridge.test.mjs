@@ -45,3 +45,13 @@ test('unqualified and mismatched revisions do not pass',async()=>{
  const gh=client({repo:'owner/private',token:'test'},async u=>String(u).endsWith('/commits/main')?json({sha:commit}):json({workflow_runs:[]}));
  await assert.rejects(gh.qualifiedCommit(),/BASELINE_NOT_QUALIFIED/);await assert.rejects(gh.receipt(order,{head_sha:'b'.repeat(40)}),/RUN_MISMATCH/);
 });
+
+test('unified prompt routes without a mode selection',()=>{
+ assert.equal(normalizeOrder('auto','Inventário').mode,'inventory');
+ assert.equal(normalizeOrder('auto','Resolve a+b=3').mode,'natural');
+ assert.equal(normalizeOrder('auto','{"value":7}').mode,'natural');
+ assert.equal(normalizeOrder('auto','[1,2]').mode,'natural');
+ const plan=JSON.stringify([{id:'a',op:'linear',args:{X:[[1]],y:[2]},deps:[]}]);
+ assert.equal(normalizeOrder('auto',plan).mode,'plan');
+ assert.throws(()=>normalizeOrder('auto',''));
+});

@@ -1,7 +1,8 @@
 name: DECREIA portal qualification
 on:
   push:
-    branches: [feature/decreia-console, fix/decreia-command-center, design/decreia-observatory]
+    branches: [feature/decreia-console, fix/decreia-command-center, design/decreia-observatory, integration/decreia-unified-intake, main]
+    paths: ['private-platform/**','index.html','.github/workflows/decreia-portal.yml']
   pull_request:
     branches: [main]
     paths: ['private-platform/**','index.html','.github/workflows/decreia-portal.yml']
@@ -10,7 +11,19 @@ permissions:
 jobs:
   qualify:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: intake_test_only
+          POSTGRES_DB: intake_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,9 +35,13 @@ jobs:
         working-directory: private-platform
       - run: npm test
         working-directory: private-platform
+        env:
+          DECREIA_INTAKE_TEST_DATABASE_URL: postgresql://postgres:intake_test_only@127.0.0.1:5432/intake_test
+          DECREIA_OBSERVATORY_NETWORK: '0'
       - run: |
           node --check private-platform/server.mjs
           node --check private-platform/decreia.mjs
+          node --check private-platform/decreia-intake.mjs
           node --check private-platform/decreia-bridge.mjs
           node --check private-platform/public/decreia-console.js
           python - <<'PY'

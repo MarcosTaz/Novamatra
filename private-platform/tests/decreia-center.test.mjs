@@ -16,5 +16,5 @@ test('production origin guard accepts legitimate navigation but rejects cross-or
 test('dedicated console uses real order counts and preserves escaped user values',()=>{
  const html=consolePage('DECREIA',dashboardView([{id:'<script>12345678',mode:'natural',status:'RESULT_STORED',created_at:'2026-11-30T00:00:00Z'}],false,'<input name="_csrf" value="test">','job-1',false,{}),{decreiaActor:{kind:'console'}});
  assert(html.includes('Histórico de investigação'));assert(html.includes('Ligação científica pendente'));assert(html.includes('Últimos 100 pedidos'));assert(!html.includes('<script>12345678'));assert(html.includes('/assets/decreia-center.css'));
- assert(loginView(true).includes('autocomplete="current-password"'));assert(!loginView(false).includes('name="code"'));assert(!consolePage('Acesso',loginView(true)).includes('Centro de comando</a>'));
+ assert(html.includes('name="mode" value="auto"'));assert(html.includes('enctype="multipart/form-data"'));assert(html.includes('name="attachments" multiple'));assert(!html.includes('<select name="mode"'));assert(loginView(true).includes('autocomplete="current-password"'));assert(!loginView(false).includes('name="code"'));assert(!consolePage('Acesso',loginView(true)).includes('Centro de comando</a>'));
 });

@@ -8,7 +8,23 @@ export function settings(env=process.env){
  const repo=env.DECREIA_GITHUB_REPO||'', token=env.DECREIA_GITHUB_TOKEN||'';
  return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)&&token.length>=20?{repo,token}:null;
 }
+export function detectMode(command){
+ const t=command.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?]+$/,'').trim();
+ if(['inventario','estado do motor','inventario e estado do motor','mostra o inventario','mostra as capacidades'].includes(t))return 'inventory';
+ // Recognize only the existing typed DAG contract, not arbitrary JSON or source code.
+ if(t.startsWith('[')){
+   try{
+     const p=JSON.parse(command),seen=new Set();
+     if(Array.isArray(p)&&p.length>=1&&p.length<=12&&p.every(n=>{
+       if(!n||typeof n!=='object'||Array.isArray(n)||Object.keys(n).sort().join(',')!=='args,deps,id,op'||typeof n.id!=='string'||!/^[a-zA-Z0-9_-]{1,60}$/.test(n.id)||seen.has(n.id)||typeof n.op!=='string'||!/^[a-zA-Z0-9_]{1,120}$/.test(n.op)||!n.args||typeof n.args!=='object'||Array.isArray(n.args)||!Array.isArray(n.deps)||!n.deps.every(d=>typeof d==='string'&&seen.has(d)))return false;
+       seen.add(n.id);return true;
+     }))return 'plan';
+   }catch{}
+ }
+ return 'natural';
+}
 export function normalizeOrder(mode,command){
+ if(mode==='auto'&&typeof command==='string')mode=detectMode(command);
  if(!['natural','plan','inventory'].includes(mode)||typeof command!=='string')throw new Error('INVALID_ORDER');
  if(mode==='inventory')command='';
  if(Buffer.byteLength(command,'utf8')>12000||mode==='natural'&&(!command.trim()||command.length>4096))throw new Error('REQUEST_LIMIT');
