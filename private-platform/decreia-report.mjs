@@ -21,6 +21,13 @@ export function reportModel(job){
  case 'CONDITIONAL_PRIMITIVE_PROVEN':{const v=r.discovery?.conditional_result||{};answer='Implicação condicional demonstrada no modelo: '+(v.before??'?')+' obrigações reduzidas a '+(v.after??'?')+', com custo '+(v.cost??'?')+'.';limits.push('A equivalência é garantida apenas para os custos não negativos e o limite de custo especificado no modelo.');break;}
  case 'PRIMITIVE_PROVEN':answer='Regra matemática selecionada e demonstrada: '+(r.discovery?.theorem||'')+' Foram avaliadas '+(r.discovery?.grammar_size||0)+' regras candidatas; '+(r.discovery?.refuted_rules||0)+' refutadas.';limits.push('Síntese limitada à gramática booleana indicada; não constitui prova de originalidade científica mundial.');break;
  case 'ALGORITHM_POLICY_QUALIFIED':answer='Política algorítmica qualificada automaticamente: '+JSON.stringify(r.discovery?.policy||{})+'. Validação reservada: '+(r.discovery?.heldout?.checked||0)+' problemas; falhas: '+(r.discovery?.heldout?.failures?.length||0)+'.';limits.push('Seleção limitada a combinações de primitivas algorítmicas existentes. Não demonstra invenção autónoma irrestrita nem aceleração de rede.');break;
+ case 'MISSION_PARTIALLY_EXECUTED':
+ case 'MISSION_ACCEPTED_GAPS':
+   answer=typeof r.answer==='string'?r.answer:'Missão recebida; consulte as obrigações e o estado de execução.';
+   limits.push('O contrato preserva os requisitos; a classificação de cláusulas não equivale a compreensão semântica integral.');
+   if(r.mission?.official_score==null)limits.push('Não foi medida uma pontuação oficial.');
+   if(r.mission?.requested_resource_limits_certified===false)limits.push('Os limites oficiais de recursos não foram certificados nesta execução.');
+   break;
  case 'OPEN_MISSION_QUALIFIED':
  case 'OPEN_MISSION_NO_ADVANTAGE':
  case 'OPEN_MISSION_REFUTED':
@@ -79,6 +86,15 @@ function researchDetails(m){
  const r=m.evidence;let out='';
  if(Array.isArray(r.series)&&r.series.length>1)out+=r.series.slice(0,4).map(s=>'<h3>'+h(s.country?.name||'Série')+'</h3>'+seriesChart(s.observations,r.indicator_metadata?.unit||'')).join('');
  else out+=seriesChart(r.observations,r.unit||'');
+ if(r.mission&&Array.isArray(r.plan?.clauses)){
+   const mission=r.mission,p=r.plan;
+   out+='<h3>Contrato científico</h3><p>Meta: '+h(p.target_score??'Não definida')+' · Referência reportada: '+h(p.reported_baseline_score??'Não fornecida')+' · Revisão: '+h(p.baseline_revision??'Não fornecida')+'</p><p>Obrigações preservadas: '+h(p.coverage?.clauses_preserved??p.clauses.length)+' · Sem classificação: '+h(p.coverage?.unmapped??'?')+'</p><details><summary>Consultar todas as cláusulas</summary><ol>'+p.clauses.map(c=>'<li>'+h(c.text)+' <small>('+h(c.section)+')</small></li>').join('')+'</ol></details>';
+   out+='<h3>Experiências realmente executadas</h3>';
+   const cases=Object.entries(mission.experiments||{});
+   out+=cases.length?'<div class="table-scroll"><table class="index"><thead><tr><th>Modelo arquivado</th><th>Variáveis</th><th>Objetivo</th><th>Verificação</th></tr></thead><tbody>'+cases.map(([name,x])=>'<tr><td>'+h(name)+'</td><td>'+h(x.variables_before??'?')+' → '+h(x.variables_after??'?')+'</td><td>'+h(x.objective??'Não determinado')+'</td><td>'+h(x.status)+' · '+h(x.optimality??'Não certificado')+'</td></tr>').join('')+'</tbody></table></div>':'<p>Não existem experiências executadas.</p>';
+   out+='<h3>Bloqueios de execução</h3><ul>'+((mission.blockers||[]).map(b=>'<li>'+h(b.problem||b.requirement||'Tarefa')+' — '+h(b.reason)+'</li>').join(''))+'</ul>';
+   out+='<p><strong>Pontuação oficial:</strong> '+h(mission.official_score??'Não medida')+'</p>';
+ }
  if(r.plan?.intent==='OPEN_ALGORITHM_MISSION'&&r.discovery?.heldout){const d=r.discovery;out+='<h3>Experiência algorítmica</h3><dl><dt>Variantes avaliadas</dt><dd>'+h(d.candidates)+'</dd><dt>Casos reservados</dt><dd>'+h(d.heldout.checked)+'</dd><dt>Falhas</dt><dd>'+h(d.heldout.failures.length)+'</dd><dt>Custo de referência</dt><dd>'+h(d.baseline_heldout.work)+'</dd><dt>Custo candidato</dt><dd>'+h(d.heldout.work)+'</dd><dt>Redução do custo lógico</dt><dd>'+h(d.work_reduction_pct)+'%</dd></dl><h3>Algoritmo candidato</h3><ol>'+d.algorithm.map(a=>'<li>'+h(a)+'</li>').join('')+'</ol>';}
  if(Array.isArray(r.discovery?.matches))out+='<h3>Indicadores candidatos</h3><ul>'+r.discovery.matches.slice(0,50).map(s=>'<li><code>'+h(s.code)+'</code> — '+h(s.name)+'</li>').join('')+'</ul>';
  return out;

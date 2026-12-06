@@ -40,3 +40,8 @@ test('open missions report actual bounded results, not global novelty',()=>{
  assert.match(m.answer,/Investigação executada/);assert.match(readerHTML(m),/72/);assert.match(readerHTML(m),/33.33%/);assert.doesNotMatch(readerHTML(m),/<script>/);assert.match(m.limits.join(' '),/não foi instalado/);
  const n=reportModel(job('OPEN_MISSION_DOMAIN_UNRESOLVED',{answer:'Alvo ainda não traduzido'}));assert.match(n.answer,/Alvo ainda/);
 });
+
+test('mission receipt separates contract, executed archived cases and unmeasured score',()=>{
+ const m=reportModel(job('MISSION_PARTIALLY_EXECUTED',{answer:'Missão aceite.',plan:{target_score:'1.500',reported_baseline_score:'1.008537',baseline_revision:'R176',coverage:{clauses_preserved:1,unmapped:0},clauses:[{text:'<script>Teste',section:'requirement'}]},mission:{experiments:{Hoffman:{variables_before:25,variables_after:0,objective:'16',status:'VERIFIED_FEASIBLE',optimality:'proved'}},blockers:[{problem:'Nagy',reason:'NO_ADAPTER'}],official_score:null,requested_resource_limits_certified:false}}));
+ const html=readerHTML(m);assert.match(html,/25 → 0/);assert.match(html,/Nagy/);assert.match(html,/Não medida/);assert.match(html,/1.500/);assert.doesNotMatch(html,/<script>/);assert.match(m.limits.join(' '),/não foram certificados/);
+});
