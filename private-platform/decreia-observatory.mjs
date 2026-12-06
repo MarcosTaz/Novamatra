@@ -31,6 +31,8 @@ export function ordered(sort='relevance',currency='all',now=Date.now()){
  return [...rows].sort(cmp);
 }
 export function consultation(id){
+ if(id==='omega-invariants')return 'Descobre invariantes de (x,y) -> (x+1,y+2x+1).';
+ if(id==='omega-fibre')return 'Minimiza x-y na fibra de (x,y) -> (x+1,y+2x+1); estado inicial (2,7); limites [-4,4], [-4,4].';
  if(id==='algorithm-mission')return 'Missão livre para inventar algoritmos. Escolhe uma hipótese matemática, gera variantes, testa contra uma referência independente e apresenta os resultados e limitações.';
  const c=CATALOG.find(x=>x.id===id);
  return c?'Investiga '+c.name+'. Analisa o regulamento e os critérios oficiais ('+c.source+'), identifica requisitos, capacidades existentes, lacunas, hipóteses matemáticas, testes reproduzíveis e próximos passos. Não assumas que a consulta está resolvida; não submetas resultados automaticamente.':'';

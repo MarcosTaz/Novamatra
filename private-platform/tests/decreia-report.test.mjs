@@ -54,3 +54,13 @@ test('natural compound consultation exposes certified solutions and gaps separat
  ]}}));
  const html=readerHTML(m);assert.match(html,/2 de 3/);assert.match(html,/x = 0, y = 1/);assert.match(html,/x\(t\) = 1 \+ 3 · t/);assert.match(html,/I141 — verificado/);assert.match(html,/NO_QUALIFIED_TRANSLATION/);assert.doesNotMatch(html,/<script>/);assert.match(m.limits.join(' '),/não compreensão semântica universal/);
 });
+
+test('Omega R4 report shows independent replay and distinguishes deferred frontier',()=>{
+ const fixture={chart:{model:{n:2},free:[0]},certificate_replayed:true,search:{certificate:{objective:-5,witness:[-1,4],count:3,complete:true,sha256:'proof'},telemetry:{processed:7,leaf_evaluations:3,open_boxes:0,cuts:{bound:2,contradiction:1}}},coverage:{not_executed:[]},memory_scope:'Isolated per request'};
+ const m=reportModel(job('OMEGA_FIBRE_CERTIFIED',{answer:'Ótimo da fibra certificada',omega:{evidence:fixture,names:['x','y']}}));
+ const a=readerHTML(m);assert.match(a,/2 → 1/);assert.match(a,/Ótimo certificado: -5/);assert.match(a,/Contagem exata: 3/);assert.match(a,/Partição completa e verificada/);
+ const n=reportModel(job('OMEGA_FIBRE_PARTIAL',{answer:'Investigação incompleta',omega:{evidence:{...fixture,search:{...fixture.search,certificate:{...fixture.search.certificate,complete:false,count:null}}}}}));
+ const b=readerHTML(n);assert.match(b,/Melhor objetivo encontrado/);assert.match(b,/Fronteira não concluída/);assert.doesNotMatch(b,/Ótimo certificado:/);assert.match(n.limits.join(' '),/fronteira ainda está aberta/);
+ const inv=reportModel(job('OMEGA_INVARIANTS_VERIFIED',{answer:'Verificado',omega:{names:['<script>','y'],evidence:{invariants:[{terms:[[[2,0],-1],[[0,1],1]],sha256:'h'}],degree:2}}}));
+ assert.match(readerHTML(inv),/&lt;script&gt;/);assert.doesNotMatch(readerHTML(inv),/<script>/);
+});

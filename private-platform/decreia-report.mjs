@@ -21,6 +21,21 @@ export function reportModel(job){
  case 'CONDITIONAL_PRIMITIVE_PROVEN':{const v=r.discovery?.conditional_result||{};answer='Implicação condicional demonstrada no modelo: '+(v.before??'?')+' obrigações reduzidas a '+(v.after??'?')+', com custo '+(v.cost??'?')+'.';limits.push('A equivalência é garantida apenas para os custos não negativos e o limite de custo especificado no modelo.');break;}
  case 'PRIMITIVE_PROVEN':answer='Regra matemática selecionada e demonstrada: '+(r.discovery?.theorem||'')+' Foram avaliadas '+(r.discovery?.grammar_size||0)+' regras candidatas; '+(r.discovery?.refuted_rules||0)+' refutadas.';limits.push('Síntese limitada à gramática booleana indicada; não constitui prova de originalidade científica mundial.');break;
  case 'ALGORITHM_POLICY_QUALIFIED':answer='Política algorítmica qualificada automaticamente: '+JSON.stringify(r.discovery?.policy||{})+'. Validação reservada: '+(r.discovery?.heldout?.checked||0)+' problemas; falhas: '+(r.discovery?.heldout?.failures?.length||0)+'.';limits.push('Seleção limitada a combinações de primitivas algorítmicas existentes. Não demonstra invenção autónoma irrestrita nem aceleração de rede.');break;
+ case 'OMEGA_INVARIANTS_VERIFIED':
+ case 'OMEGA_FIBRE_CERTIFIED':
+ case 'OMEGA_FIBRE_PARTIAL':
+ case 'OMEGA_CONTRACT_GAP':
+   answer=typeof r.answer==='string'?r.answer:'Consultar o contrato e a evidência Ω∞.';
+   limits.push('O resultado Ω∞ refere-se ao modelo explícito e à fibra invariante selecionada; não demonstra alcançabilidade, novidade mundial ou uma pontuação oficial.');
+   if(r.omega?.evidence?.memory_scope)limits.push(r.omega.evidence.memory_scope);
+   if(receipt.status==='OMEGA_FIBRE_PARTIAL')limits.push('A fronteira ainda está aberta. Não existe certificado de ótimo global.');
+   break;
+ case 'NEURAL_TRANSLATION_REVIEW':
+ case 'NEURAL_UNSUPPORTED':
+ case 'NEURAL_UNAVAILABLE':
+   answer=typeof r.answer==='string'?r.answer:'Tradução neural não certificada.';
+   limits.push('Nenhuma tradução não confirmada constitui uma prova ou execução científica.');
+   break;
  case 'CONSULTATION_CERTIFIED':
  case 'CONSULTATION_PARTIAL':
  case 'CONSULTATION_UNRESOLVED':
@@ -94,10 +109,37 @@ export function reportModel(job){
  return {language:['pt','en','es','fr','de','it'].includes(r.language)?r.language:'pt',answer,limits,sources,status:receipt.status,request:job.command||'Inventário',revision:receipt.commit,receiptHash:job.receipt_sha256,jobId:job.id,plan:p,timing:receipt.timing||{},evidence:r};
 }
 function sourceURL(s){try{const u=new URL(s);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
+function omegaDetails(e,names=[]){
+ if(!e||typeof e!=='object')return '';
+ const p=e.search?.certificate,t=e.search?.telemetry;
+ let out='<h3>Ω∞ — Evidência matemática</h3>';
+ if(Array.isArray(e.invariants)){
+   out+='<p>Invariantes verificados: '+h(e.invariants.length)+' · grau máximo '+h(e.degree??'?')+'</p><ul>'+e.invariants.map(c=>{
+     const terms=Array.isArray(c.terms)?c.terms:[];
+     return '<li><code>'+h(terms.map(([exp,a])=>[String(a),...(Array.isArray(exp)?exp.map((k,i)=>k?((names[i]||'x'+i)+(k===1?'':'^'+k)):'').filter(Boolean):[])].join(' · ')).join(' + ').replace(/ \+ -/g,' − '))+'</code> <small>('+h(c.sha256||'')+')</small></li>';
+   }).join('')+'</ul>';
+ }
+ if(e.chart){
+   out+='<p>Coordenadas: '+h(e.chart.model?.n??'?')+' → '+h(e.chart.free?.length??'?')+' · '+h(e.certificate_replayed||e.verified?'Certificado verificado':'Verificação não indicada')+'</p>';
+ }
+ if(p){
+   out+='<p><strong>'+h(p.complete&&e.certificate_replayed?'Partição completa e verificada':'Fronteira não concluída')+'</strong></p>';
+   if(p.objective!=null)out+='<p>'+h(p.complete&&e.certificate_replayed?'Ótimo certificado':'Melhor objetivo encontrado')+': '+h(p.objective)+' · solução '+h(JSON.stringify(p.witness))+'</p>';
+   if(p.complete&&p.count!=null)out+='<p>Contagem exata: '+h(p.count)+'</p>';
+   if(t)out+='<dl><dt>Nós processados</dt><dd>'+h(t.processed??'?')+'</dd><dt>Estados completos avaliados</dt><dd>'+h(t.leaf_evaluations??'?')+'</dd><dt>Caixas abertas</dt><dd>'+h(t.open_boxes??'?')+'</dd><dt>Cortes por limite</dt><dd>'+h(t.cuts?.bound??'?')+'</dd><dt>Cortes por contradição</dt><dd>'+h(t.cuts?.contradiction??'?')+'</dd></dl>';
+   out+='<p class="small">SHA-256 da partição: '+h(p.sha256||'')+'</p>';
+ }
+ if(e.coverage)out+='<details><summary>Cobertura e tarefas pendentes</summary><pre>'+h(JSON.stringify(e.coverage,null,2))+'</pre></details>';
+ if(e.scientific_scope)out+='<p>'+h(e.scientific_scope)+'</p>';
+ if(e.memory_scope)out+='<p>'+h(e.memory_scope)+'</p>';
+ return out;
+}
 function researchDetails(m){
  const r=m.evidence;let out='';
  if(Array.isArray(r.series)&&r.series.length>1)out+=r.series.slice(0,4).map(s=>'<h3>'+h(s.country?.name||'Série')+'</h3>'+seriesChart(s.observations,r.indicator_metadata?.unit||'')).join('');
  else out+=seriesChart(r.observations,r.unit||'');
+ if(r.omega)out+=omegaDetails(r.omega.evidence,r.omega.names);
+ for(const row of Object.values(r.results||{}))if(row?.origin==='OMEGA_R4_CERTIFIED_WORKSPACE')out+=omegaDetails(row.result);
  if(Array.isArray(r.consultation?.tasks)){
    const labels={CERTIFIED:'Certificado',VERIFIED_FEASIBLE:'Solução admissível; ótimo não certificado',UNRESOLVED:'Não resolvido'};
    out+='<h3>Investigação por tarefa</h3>'+r.consultation.tasks.map((t,i)=>{
