@@ -1,3 +1,4 @@
+import {refreshSources,observatoryView,consultation} from './decreia-observatory.mjs';
 import {randomUUID} from 'node:crypto';
 import {consolePage,loginView,dashboardView} from './decreia-view.mjs';
 import {rateLimit} from 'express-rate-limit';
@@ -137,9 +138,17 @@ export function mountDecreia(app,{query,pool,wrap,page,requireAdmin,requireCsrf,
    if(req.decreiaActor.kind==='console')await query('DELETE FROM nm_decreia_sessions WHERE id_digest=$1',[digest(req.decreiaActor.token)]);
    res.clearCookie(COOKIE,{httpOnly:true,secure:true,sameSite:'strict',path:'/'});res.redirect(303,'/decreia/entrar');
  }));
+ app.get('/decreia/observatorio',actor,protect,readLimit,wrap(async(req,res)=>{
+   const checks=await refreshSources();
+   render(req,res,'DECREIA — observatório mundial',observatoryView({sort:req.query.sort,currency:req.query.currency,checks,formToken:formToken(req)}));
+ }));
+ app.post('/decreia/observatorio/atualizar',actor,protect,verifyCsrf,readLimit,wrap(async(req,res)=>{
+   await refreshSources({force:true});
+   res.redirect(303,'/decreia/observatorio');
+ }));
  app.get('/decreia',actor,protect,wrap(async(req,res)=>{
    const rows=(await query('SELECT id,mode,status,detail,created_at FROM nm_decreia_jobs ORDER BY created_at DESC LIMIT 100')).rows;
-   render(req,res,'DECREIA — consola',dashboardView(rows,Boolean(settings()),formToken(req),randomUUID(),req.decreiaActor.kind==='owner',labels)+'<p><a class="btn outline" href="/decreia/memoria">Memória científica</a></p>');
+   render(req,res,'DECREIA — consola',dashboardView(rows,Boolean(settings()),formToken(req),randomUUID(),req.decreiaActor.kind==='owner',labels,consultation(req.query.challenge))+'<p><a class="btn outline" href="/decreia/memoria">Memória científica</a></p>');
  }));
  app.post('/decreia/pedidos',actor,protect,verifyCsrf,sendLimit,wrap(async(req,res)=>{
    if(!validId(req.body.id))return res.sendStatus(400);
