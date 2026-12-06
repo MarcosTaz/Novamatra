@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseMultipart,inspectFile,scopeFor,MAX_BYTES,attachmentView,storeAttachedOrder,listFiles,readFile,deleteFiles,initializeIntake} from '../decreia-intake.mjs';
 import {Pool} from 'pg';
+import express from 'express';
+import {initializeDecreia,mountDecreia} from '../decreia.mjs';
+import {digest} from '../security.mjs';
 const boundary='test-boundary-9876';
 function multipart(parts){
  const buffers=[];for(const p of parts){
@@ -31,8 +34,7 @@ test('real PostgreSQL attachment lifecycle and access isolation',{skip:!process.
  const pool=new Pool({connectionString:process.env.DECREIA_INTAKE_TEST_DATABASE_URL});
  const query=(q,p)=>pool.query(q,p);
  try{
-  await query("CREATE TABLE IF NOT EXISTS nm_decreia_jobs(id uuid PRIMARY KEY,mode text NOT NULL,command text NOT NULL,request_sha256 text NOT NULL,status text NOT NULL,detail text)");
-  await initializeIntake(query);
+  await initializeDecreia(query);
   const id='12345678-1234-4234-8123-123456789abc',scope='session:'+'a'.repeat(64),other='session:'+'b'.repeat(64);
   await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);
   const data=Buffer.from('abc,def\n1,2');
@@ -46,4 +48,40 @@ test('real PostgreSQL attachment lifecycle and access isolation',{skip:!process.
   await deleteFiles(query,id,'owner');assert.equal((await listFiles(query,id,scope)).length,0);
   await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);
  }finally{await pool.end();}
+});
+
+test('actual authenticated multipart route, CSRF, private receipt and download',{skip:!process.env.DECREIA_INTAKE_TEST_DATABASE_URL},async()=>{
+ const pool=new Pool({connectionString:process.env.DECREIA_INTAKE_TEST_DATABASE_URL}),query=(q,p)=>pool.query(q,p);
+ const id='12345678-1234-4234-8123-123456789abd',token='d'.repeat(64),other='e'.repeat(64);
+ const auth={cookie:'__Host-nm_decreia='+token},foreign={cookie:'__Host-nm_decreia='+other};
+ let server;
+ try{
+  await initializeDecreia(query);
+  await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);
+  for(const [t,csrf] of [[token,'intake-csrf'],[other,'other-csrf']])await query("INSERT INTO nm_decreia_sessions(id_digest,csrf,expires_at) VALUES($1,$2,now()+interval '1 hour') ON CONFLICT(id_digest) DO UPDATE SET csrf=EXCLUDED.csrf,expires_at=EXCLUDED.expires_at",[digest(t),csrf]);
+  const app=express();app.use(express.urlencoded({extended:false}));
+  app.use((req,res,next)=>{if(req.get('x-fixture-owner')==='yes')req.actor={stage:2,csrf:'owner-csrf'};next();});
+  const wrap=f=>(req,res,next)=>Promise.resolve(f(req,res,next)).catch(next);
+  mountDecreia(app,{query,pool,wrap,page:(t,b)=>b,requireAdmin:(q,s,n)=>s.sendStatus(403),requireCsrf:(q,s,n)=>s.sendStatus(403),csrf:()=>'',limit:(q,s,n)=>n(),audit:async()=>{}});
+  server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+  const base='http://127.0.0.1:'+server.address().port;
+  const get=(p,headers={})=>fetch(base+p,{headers,redirect:'manual'});
+  const data=Buffer.from([0,5,255,1,7]);
+  const upload=(headers,csrf)=>{const f=new FormData();f.append('id',id);f.append('mode','auto');f.append('command','investigação privada fixture');f.append('_csrf',csrf);f.append('attachments',new Blob([data]),'unknown.foo');return fetch(base+'/decreia/pedidos',{method:'POST',headers,body:f,redirect:'manual'});};
+  assert.equal((await upload({},'intake-csrf')).status,303);
+  assert.equal((await upload(auth,'wrong')).status,403);
+  const added=await upload(auth,'intake-csrf');assert.equal(added.status,303);assert.equal(added.headers.get('location'),'/decreia/pedidos/'+id);
+  const job=(await query('SELECT status,attachment_scope FROM nm_decreia_jobs WHERE id=$1',[id])).rows[0];assert.equal(job.status,'ATTACHMENTS_STORED');assert.equal(job.attachment_scope,scopeFor({kind:'console',token}));
+  const receipt=await get('/decreia/pedidos/'+id,auth);assert.equal(receipt.status,200);assert.match(await receipt.text(),/unknown\.foo/);
+  assert.equal((await get('/decreia/pedidos/'+id,foreign)).status,404);
+  assert.equal((await get('/decreia/pedidos/'+id+'/estado',foreign)).status,404);
+  assert.equal((await get('/decreia/pedidos/'+id+'/anexos/1',foreign)).status,404);
+  const download=await get('/decreia/pedidos/'+id+'/anexos/1',auth);assert.equal(download.status,200);assert.match(download.headers.get('content-disposition'),/attachment/);assert.deepEqual(Buffer.from(await download.arrayBuffer()),data);
+  assert.equal((await get('/decreia/pedidos/'+id+'/anexos/1',{'x-fixture-owner':'yes'})).status,200);
+  assert.equal((await get('/decreia',foreign)).status,200);
+ }finally{
+  if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
+  await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);await query('DELETE FROM nm_decreia_sessions WHERE id_digest=ANY($1::text[])',[[digest(token),digest(other)]]);
+  await pool.end();
+ }
 });
