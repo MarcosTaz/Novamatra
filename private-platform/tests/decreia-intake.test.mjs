@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseMultipart,inspectFile,scopeFor,MAX_BYTES,attachmentView,storeAttachedOrder,listFiles,readFile,deleteFiles,initializeIntake} from '../decreia-intake.mjs';
 import {Pool} from 'pg';
+import AdmZip from 'adm-zip';
+import {randomBytes} from 'node:crypto';
+import {inspectZip} from '../decreia-zip.mjs';
 import express from 'express';
 import {initializeDecreia,mountDecreia} from '../decreia.mjs';
 import {digest} from '../security.mjs';
@@ -66,13 +69,13 @@ test('actual authenticated multipart route, CSRF, private receipt and download',
   server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
   const base='http://127.0.0.1:'+server.address().port;
   const get=(p,headers={})=>fetch(base+p,{headers,redirect:'manual'});
-  const data=Buffer.from([0,5,255,1,7]);
-  const upload=(headers,csrf)=>{const f=new FormData();f.append('id',id);f.append('mode','auto');f.append('command','investigação privada fixture');f.append('_csrf',csrf);f.append('attachments',new Blob([data]),'unknown.foo');return fetch(base+'/decreia/pedidos',{method:'POST',headers,body:f,redirect:'manual'});};
+  const zip=new AdmZip();zip.addFile('README.md',Buffer.from('# Teste ZIP\nconteúdo privado'));zip.addFile('solver.py',Buffer.from('raise RuntimeError("never executed")'));const data=zip.toBuffer();
+  const upload=(headers,csrf)=>{const f=new FormData();f.append('id',id);f.append('mode','auto');f.append('command','investigação privada fixture');f.append('_csrf',csrf);f.append('attachments',new Blob([data]),'projeto.zip');return fetch(base+'/decreia/pedidos',{method:'POST',headers,body:f,redirect:'manual'});};
   assert.equal((await upload({},'intake-csrf')).status,303);
   assert.equal((await upload(auth,'wrong')).status,403);
   const added=await upload(auth,'intake-csrf');assert.equal(added.status,303);assert.equal(added.headers.get('location'),'/decreia/pedidos/'+id);
   const job=(await query('SELECT status,attachment_scope FROM nm_decreia_jobs WHERE id=$1',[id])).rows[0];assert.equal(job.status,'ATTACHMENTS_STORED');assert.equal(job.attachment_scope,scopeFor({kind:'console',token}));
-  const receipt=await get('/decreia/pedidos/'+id,auth);assert.equal(receipt.status,200);assert.match(await receipt.text(),/unknown\.foo/);
+  const receipt=await get('/decreia/pedidos/'+id,auth);assert.equal(receipt.status,200);const html=await receipt.text();assert.match(html,/projeto\.zip/);assert.match(html,/README\.md/);assert.match(html,/Conteúdo ZIP/);assert.match(html,/conteúdo privado/);
   assert.equal((await get('/decreia/pedidos/'+id,foreign)).status,404);
   assert.equal((await get('/decreia/pedidos/'+id+'/estado',foreign)).status,404);
   assert.equal((await get('/decreia/pedidos/'+id+'/anexos/1',foreign)).status,404);
@@ -84,4 +87,16 @@ test('actual authenticated multipart route, CSRF, private receipt and download',
   await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);await query('DELETE FROM nm_decreia_sessions WHERE id_digest=ANY($1::text[])',[[digest(token),digest(other)]]);
   await pool.end();
  }
+});
+
+test('valid ZIP, bounded text previews, no extraction and hostile directory metadata',()=>{
+ const z=new AdmZip();z.addFile('README.md',Buffer.from('private test'));z.addFile('src/main.py',Buffer.from('print("not executed")'));const bytes=z.toBuffer();
+ const r=inspectZip(bytes);assert.equal(r.status,'INDEXED');assert.equal(r.entryCount,2);assert.equal(r.samples.length,2);
+ assert.equal(inspectFile({filename:'test.zip',data:bytes}).analysis,'ZIP_INDEXADO');
+ assert.equal(inspectZip(bytes.subarray(0,bytes.length-5)).status,'REVIEW_REQUIRED');
+ const corrupt=Buffer.from(bytes);const pos=corrupt.indexOf(Buffer.from('README.md'),corrupt.indexOf(Buffer.from('PK\x01\x02','binary')));assert(pos>0);Buffer.from('../BAD.md').copy(corrupt,pos);const a=inspectZip(corrupt);assert.equal(a.status,'REVIEW_REQUIRED');assert.equal(a.unsafeEntries,1);assert(!a.samples.some(x=>x.name.includes('..')));
+});
+test('real ZIP larger than previous 25 MiB threshold is accepted',async()=>{
+ const z=new AdmZip();z.addFile('data.bin',randomBytes(26*1024*1024));const b=z.toBuffer();assert(b.length>25*1024*1024);assert(b.length<MAX_BYTES);
+ const {files}=await parseMultipart(multipart([{name:'attachments',filename:'large.zip',value:b}]),headers);assert.deepEqual(files[0].data,b);assert.equal(inspectFile(files[0]).archive.entryCount,1);
 });

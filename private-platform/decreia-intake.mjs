@@ -1,9 +1,10 @@
-// Private attachment intake. Accept bytes without executing code, opening archives or invoking external providers.
+// Private attachment intake. Bounded archive inspection; no code execution or external providers.
+import {inspectZip} from './decreia-zip.mjs';
 import express from 'express';
 import Busboy from 'busboy';
 import {createHash} from 'node:crypto';
 import {escapeHTML as h,digest} from './security.mjs';
-export const MAX_FILES=5,MAX_BYTES=25*1024*1024,MAX_STORE=250*1024*1024;
+export const MAX_FILES=5,MAX_BYTES=50*1024*1024,MAX_STORE=250*1024*1024;
 const hash=b=>createHash('sha256').update(b).digest('hex');
 let active=0;
 const raw=express.raw({type:'multipart/form-data',limit:MAX_BYTES+256*1024,inflate:false});
@@ -41,11 +42,11 @@ export function multipartIntake(req,res,next){
  active++;let released=false;const release=()=>{if(!released){released=true;active--;}};
  res.once('finish',release);res.once('close',release);
  raw(req,res,err=>{
-  if(err){release();return res.status(err.status===413?413:400).send('Pedido de ficheiros fora dos limites ou inválido.');}
+  if(err){release();return res.status(err.status===413?413:400).send(err.status===413?'O envio excede 50 MiB no total. Divide o arquivo ou reduz o tamanho.':'Pedido multipart inválido. Volta a selecionar o ficheiro.');}
   if(!Buffer.isBuffer(req.body)){release();return res.sendStatus(400);}
   parseMultipart(req.body,req.headers).then(({fields,files})=>{
    req.body=fields;req.decreiaFiles=files;next();
-  },()=>{release();res.status(400).send('Envio inválido. Limite: 5 ficheiros e 25 MiB no total.');});
+  },()=>{release();res.status(400).send('Envio inválido. Limite: 5 ficheiros e 50 MiB no total.');});
  });
 }
 export function scopeFor(actor){
@@ -57,12 +58,12 @@ export function inspectFile({filename,data,declaredType}){
  if(!Buffer.isBuffer(data)||data.length>MAX_BYTES)throw Error('FILE_LIMIT');
  const ext=(filename.split('.').pop()||'').toLowerCase();
  const starts=(s)=>data.subarray(0,s.length).equals(Buffer.from(s,'binary'));
- let kind='Binário / formato não identificado',preview=null,structure=null;
+ let kind='Binário / formato não identificado',preview=null,structure=null,archive=null;
  if(starts('%PDF-'))kind='PDF';
  else if(starts('\x89PNG\r\n\x1a\n'))kind='PNG';
  else if(starts('\xff\xd8\xff'))kind='JPEG';
  else if(starts('GIF87a')||starts('GIF89a'))kind='GIF';
- else if(starts('PK\x03\x04')||starts('PK\x05\x06')||starts('PK\x07\x08'))kind=({docx:'DOCX (contentor ZIP)',xlsx:'XLSX (contentor ZIP)',pptx:'PPTX (contentor ZIP)',odt:'ODT (contentor ZIP)',ods:'ODS (contentor ZIP)',epub:'EPUB (contentor ZIP)'})[ext]||'ZIP / contentor';
+ else if(starts('PK\x03\x04')||starts('PK\x05\x06')||starts('PK\x07\x08')||ext==='zip'){kind=({docx:'DOCX (contentor ZIP)',xlsx:'XLSX (contentor ZIP)',pptx:'PPTX (contentor ZIP)',odt:'ODT (contentor ZIP)',ods:'ODS (contentor ZIP)',epub:'EPUB (contentor ZIP)'})[ext]||'ZIP / contentor';archive=inspectZip(data);}
  else if(starts('\x1f\x8b'))kind='GZIP';
  else if(starts('7z\xbc\xaf\x27\x1c'))kind='7Z';
  else if(starts('Rar!\x1a\x07'))kind='RAR';
@@ -87,7 +88,7 @@ export function inspectFile({filename,data,declaredType}){
    if(kind==='Texto UTF-8'&&['py','js','ts','mjs','c','cpp','h','rs','go','java','lean','sh','ps1','sql','ipynb'].includes(ext))kind='Código / texto (não executado)';
   }catch{}
  }
- return {filename,declaredType,bytes:data.length,sha256:hash(data),kind,preview,structure,analysis:preview===null?'ADAPTADOR_PENDENTE':'TEXTO_INSPECIONADO'};
+ return {filename,declaredType,bytes:data.length,sha256:hash(data),kind,preview,structure,archive,analysis:archive?(archive.status==='INDEXED'?'ZIP_INDEXADO':'ZIP_A_REVER'):preview===null?'ADAPTADOR_PENDENTE':'TEXTO_INSPECIONADO'};
 }
 export async function initializeIntake(query){
  await query('ALTER TABLE nm_decreia_jobs ADD COLUMN IF NOT EXISTS attachment_scope text');
@@ -124,5 +125,10 @@ export async function deleteFiles(query,id,scope){
 }
 export function attachmentView(job,rows,token){
  if(!rows.length)return '<section><h2>Anexos</h2><p>Não existem ficheiros disponíveis (podem ter sido eliminados).</p></section>';
- return '<section class="attachment-results"><h2>Anexos recebidos</h2><p>Inspeção local de formato e integridade. Não constitui análise científica; o conteúdo não foi enviado ao motor remoto.</p>'+rows.map(({ordinal,metadata:m})=>'<article class="attachment-result"><h3>'+h(m.filename)+'</h3><p>'+h(m.kind)+' · '+h(m.bytes.toLocaleString('pt-PT'))+' bytes · '+h(m.analysis==='TEXTO_INSPECIONADO'?'Texto identificado':'Adaptador de análise pendente')+'</p><p class="small">SHA-256: <code>'+h(m.sha256)+'</code></p>'+(m.structure?'<p>'+h(JSON.stringify(m.structure))+'</p>':'')+(m.preview!==null?'<details><summary>Pré-visualizar texto</summary><pre class="decreia-output">'+h(m.preview)+'</pre></details>':'')+'<a href="/decreia/pedidos/'+h(job.id)+'/anexos/'+ordinal+'">Descarregar original</a></article>').join('')+'<form method="post" action="/decreia/pedidos/'+h(job.id)+'/anexos/eliminar">'+token+'<button class="btn outline" type="submit">Eliminar todos os anexos deste pedido</button></form></section>';
+ return '<section class="attachment-results"><h2>Anexos recebidos</h2><p>Inspeção local de formato e integridade. Não constitui análise científica; o conteúdo não foi enviado ao motor remoto.</p>'+rows.map(({ordinal,metadata:m})=>'<article class="attachment-result"><h3>'+h(m.filename)+'</h3><p>'+h(m.kind)+' · '+h(m.bytes.toLocaleString('pt-PT'))+' bytes · '+h(m.analysis==='ZIP_INDEXADO'?'Arquivo indexado':m.analysis==='ZIP_A_REVER'?'Arquivo recebido — revisão necessária':m.analysis==='TEXTO_INSPECIONADO'?'Texto identificado':'Adaptador de análise pendente')+'</p><p class="small">SHA-256: <code>'+h(m.sha256)+'</code></p>'+(m.archive?archiveView(m.archive):'')+(m.structure?'<p>'+h(JSON.stringify(m.structure))+'</p>':'')+(m.preview!==null?'<details><summary>Pré-visualizar texto</summary><pre class="decreia-output">'+h(m.preview)+'</pre></details>':'')+'<a href="/decreia/pedidos/'+h(job.id)+'/anexos/'+ordinal+'">Descarregar original</a></article>').join('')+'<form method="post" action="/decreia/pedidos/'+h(job.id)+'/anexos/eliminar">'+token+'<button class="btn outline" type="submit">Eliminar todos os anexos deste pedido</button></form></section>';
+}
+
+function archiveView(a){
+ if(a.entryCount===undefined)return '<p>ZIP preservado: '+h(a.reason||'Revisão necessária')+'</p>';
+ return '<details open><summary>Conteúdo ZIP — '+h(a.entryCount)+' entradas</summary><p>'+h(a.uncompressedBytes.toLocaleString('pt-PT'))+' bytes declarados após descompressão · '+h(a.unsafeEntries)+' entradas inseguras · '+h(a.encryptedEntries)+' cifradas. Listagem limitada a '+h(a.listed)+' entradas.</p><div class="table-scroll"><table class="index"><thead><tr><th>Ficheiro</th><th>Bytes</th><th>Estado</th></tr></thead><tbody>'+a.entries.map(e=>'<tr><td>'+h(e.name)+'</td><td>'+h(e.bytes)+'</td><td>'+h(e.unsafe?'Não processado — caminho inseguro':e.encrypted?'Cifrado':e.directory?'Pasta':'Identificado')+'</td></tr>').join('')+'</tbody></table></div>'+a.samples.map(e=>'<details><summary>Texto: '+h(e.name)+'</summary><pre class="decreia-output">'+h(e.preview)+'</pre></details>').join('')+'<p class="small">'+h(a.scope)+'</p></details>';
 }
