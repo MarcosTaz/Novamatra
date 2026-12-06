@@ -21,6 +21,18 @@ export function reportModel(job){
  case 'CONDITIONAL_PRIMITIVE_PROVEN':{const v=r.discovery?.conditional_result||{};answer='Implicação condicional demonstrada no modelo: '+(v.before??'?')+' obrigações reduzidas a '+(v.after??'?')+', com custo '+(v.cost??'?')+'.';limits.push('A equivalência é garantida apenas para os custos não negativos e o limite de custo especificado no modelo.');break;}
  case 'PRIMITIVE_PROVEN':answer='Regra matemática selecionada e demonstrada: '+(r.discovery?.theorem||'')+' Foram avaliadas '+(r.discovery?.grammar_size||0)+' regras candidatas; '+(r.discovery?.refuted_rules||0)+' refutadas.';limits.push('Síntese limitada à gramática booleana indicada; não constitui prova de originalidade científica mundial.');break;
  case 'ALGORITHM_POLICY_QUALIFIED':answer='Política algorítmica qualificada automaticamente: '+JSON.stringify(r.discovery?.policy||{})+'. Validação reservada: '+(r.discovery?.heldout?.checked||0)+' problemas; falhas: '+(r.discovery?.heldout?.failures?.length||0)+'.';limits.push('Seleção limitada a combinações de primitivas algorítmicas existentes. Não demonstra invenção autónoma irrestrita nem aceleração de rede.');break;
+ case 'CONSULTATION_CERTIFIED':
+ case 'CONSULTATION_PARTIAL':
+ case 'CONSULTATION_UNRESOLVED':
+   answer=(r.consultation?.completed??0)+' de '+(r.consultation?.requested??0)+' tarefas com solução certificada ou admissível. Consulte a análise individual.';
+   limits.push('Certificação relativa aos modelos matemáticos traduzidos, não compreensão semântica universal.');
+   if(r.consultation?.automatic_admission===false)limits.push('Não foi feita admissão permanente de novos algoritmos.');
+   break;
+ case 'LOCAL_SEMANTIC_PLAN_PROPOSED':
+ case 'LOCAL_SEMANTIC_PLAN_UNAVAILABLE':
+   answer=typeof r.answer==='string'?r.answer:'Interpretação local por confirmar.';
+   limits.push('A proposta semântica não equivale a uma execução ou prova científica.');
+   break;
  case 'MISSION_PARTIALLY_EXECUTED':
  case 'MISSION_ACCEPTED_GAPS':
    answer=typeof r.answer==='string'?r.answer:'Missão recebida; consulte as obrigações e o estado de execução.';
@@ -86,6 +98,25 @@ function researchDetails(m){
  const r=m.evidence;let out='';
  if(Array.isArray(r.series)&&r.series.length>1)out+=r.series.slice(0,4).map(s=>'<h3>'+h(s.country?.name||'Série')+'</h3>'+seriesChart(s.observations,r.indicator_metadata?.unit||'')).join('');
  else out+=seriesChart(r.observations,r.unit||'');
+ if(Array.isArray(r.consultation?.tasks)){
+   const labels={CERTIFIED:'Certificado',VERIFIED_FEASIBLE:'Solução admissível; ótimo não certificado',UNRESOLVED:'Não resolvido'};
+   out+='<h3>Investigação por tarefa</h3>'+r.consultation.tasks.map((t,i)=>{
+     const c=t.contract||{},z=t.result||{};
+     let details='<p><strong>'+h(labels[z.status]||z.status||'Não resolvido')+'</strong></p>';
+     if(z.infeasible)details+='<p>Inviabilidade certificada no modelo.</p>';
+     else if(z.objective!=null){details+='<p><strong>Objetivo:</strong> '+h(z.objective)+' · '+h(z.optimality==='proved'?'Ótimo demonstrado':'Ótimo não certificado')+'</p><p>'+h(Object.entries(z.assignment||{}).map(([v,x])=>v+' = '+x).join(', '))+'</p>';}
+     if(z.solution&&typeof z.solution==='object'){
+       details+='<p><strong>Solução analítica — '+h(z.selected_engine||'')+'</strong></p><ul>'+Object.entries(z.solution).map(([name,terms])=>'<li>'+h(name)+'(t) = '+h(Array.isArray(terms)?(terms.map(term=>{
+         const a=String(term.coefficient),k=term.power,r=String(term.rate);
+         return [a,k?('t'+(k===1?'':'^'+k)):'',r!=='0'?'exp('+r+'t)':''].filter(Boolean).join(' · ');
+       }).join(' + ').replace(/ \+ -/g,' − ')||'0'):'Não disponível')+'</li>').join('')+'</ul>';
+     }
+     if(Array.isArray(z.experiments))details+='<p>Motores avaliados: '+h(z.experiments.map(e=>e.engine+' — '+(e.verified?'verificado':'não verificado')).join('; '))+'</p>';
+     if(z.reason)details+='<p>Bloqueio: '+h(z.reason)+'</p>';
+     if(z.scope)details+='<p>'+h(z.scope)+'</p>';
+     return '<section><h4>Tarefa '+(i+1)+'</h4><p>'+h(c.source||'')+'</p>'+details+'<details><summary>Contrato e evidência técnica</summary><pre>'+h(JSON.stringify(t,null,2))+'</pre></details></section>';
+   }).join('');
+ }
  if(r.mission&&Array.isArray(r.plan?.clauses)){
    const mission=r.mission,p=r.plan;
    out+='<h3>Contrato científico</h3><p>Meta: '+h(p.target_score??'Não definida')+' · Referência reportada: '+h(p.reported_baseline_score??'Não fornecida')+' · Revisão: '+h(p.baseline_revision??'Não fornecida')+'</p><p>Obrigações preservadas: '+h(p.coverage?.clauses_preserved??p.clauses.length)+' · Sem classificação: '+h(p.coverage?.unmapped??'?')+'</p><details><summary>Consultar todas as cláusulas</summary><ol>'+p.clauses.map(c=>'<li>'+h(c.text)+' <small>('+h(c.section)+')</small></li>').join('')+'</ol></details>';
