@@ -1,7 +1,7 @@
 name: DECREIA portal qualification
 on:
   push:
-    branches: [feature/decreia-console, fix/decreia-command-center, design/decreia-observatory, integration/decreia-unified-intake, fix/decreia-zip-intake, integration/decreia-mission-reader, integration/decreia-mission-contract-reader, integration/decreia-consultation-reader, integration/decreia-omega-r4-reader, main]
+    branches: [feature/decreia-console, fix/decreia-command-center, design/decreia-observatory, integration/decreia-unified-intake, fix/decreia-zip-intake, integration/decreia-mission-reader, integration/decreia-mission-contract-reader, integration/decreia-consultation-reader, integration/decreia-omega-r4-reader, integration/decreia-attachment-analysis, main]
     paths: ['private-platform/**','index.html','.github/workflows/decreia-portal.yml']
   pull_request:
     branches: [main]

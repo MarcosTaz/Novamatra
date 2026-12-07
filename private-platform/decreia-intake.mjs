@@ -92,6 +92,9 @@ export function inspectFile({filename,data,declaredType}){
 }
 export async function initializeIntake(query){
  await query('ALTER TABLE nm_decreia_jobs ADD COLUMN IF NOT EXISTS attachment_scope text');
+ await query('ALTER TABLE nm_decreia_jobs ADD COLUMN IF NOT EXISTS attachment_parent_id uuid REFERENCES nm_decreia_jobs(id) ON DELETE CASCADE');
+ await query('ALTER TABLE nm_decreia_jobs ADD COLUMN IF NOT EXISTS attachment_context jsonb');
+ await query('CREATE UNIQUE INDEX IF NOT EXISTS nm_decreia_one_attachment_execution ON nm_decreia_jobs(attachment_parent_id) WHERE attachment_parent_id IS NOT NULL');
  await query("CREATE TABLE IF NOT EXISTS nm_decreia_files (job_id uuid NOT NULL REFERENCES nm_decreia_jobs(id) ON DELETE CASCADE, ordinal integer NOT NULL CHECK(ordinal>=1 AND ordinal<=5), filename text NOT NULL, bytes integer NOT NULL CHECK(bytes>=0), sha256 text NOT NULL, metadata jsonb NOT NULL, payload bytea NOT NULL, PRIMARY KEY(job_id,ordinal), CHECK(octet_length(payload)=bytes))");
 }
 export async function storeAttachedOrder(pool,{id,command,scope,files}){
