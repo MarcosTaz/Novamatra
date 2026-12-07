@@ -159,3 +159,13 @@ test('uploaded numerical plan produces exact scoped order and can coexist with i
   assert.match(await (await fetch(parent,{headers:auth})).text(),/Consultar execução do plano anexado/);
  }finally{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);await pool.end();}
 });
+
+test('full Frontier comparison and private capability catalog can accompany a numerical proof without loosening earlier contracts',()=>{
+ const p=numericPlan();
+ p.push({id:'catalog',op:'knowledge_semantic_catalog',args:{},deps:[]},{id:'battery',op:'knowledge_frontier_challenge',args:{profile:'full',seconds:60,parallelism:2},deps:['inventory']});
+ const a=admitUploadedPlan(p);assert.equal(a.tasks.length,8);assert.equal(a.seconds,50);assert.match(a.scope,/14 execuções/);
+ const x=f(p),r=analyzeJson(x.data,inspectFile(x));assert.equal(r.status,'SCIENTIFIC_PLAN_ADMITTED');
+ for(const mutate of [q=>q[7].args.seconds=61,q=>q[7].args.parallelism=3,q=>q[7].args.profile='small',q=>q[7].args.path='/tmp',q=>q[6].args.query='private',q=>q.push({...q[7],id:'second'})]){
+  const q=structuredClone(p);mutate(q);assert.equal(admitUploadedPlan(q),null);
+ }
+});
