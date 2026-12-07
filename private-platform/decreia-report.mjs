@@ -64,6 +64,7 @@ export function reportModel(job){
    limits.push('O contrato preserva os requisitos; a classificação de cláusulas não equivale a compreensão semântica integral.');
    if(r.mission?.official_score==null)limits.push('Não foi medida uma pontuação oficial.');
    if(r.mission?.requested_resource_limits_certified===false)limits.push('Os limites oficiais de recursos não foram certificados nesta execução.');
+   if(r.mission?.scientific_handoff?.new_solver_discovery===false)limits.push('A execução de operadores existentes não demonstra a invenção autónoma de um novo algoritmo.');
    break;
  case 'OPEN_MISSION_QUALIFIED':
  case 'OPEN_MISSION_NO_ADVANTAGE':
@@ -211,7 +212,19 @@ function researchDetails(m){
    out+='<h3>Contrato científico</h3><p>Meta: '+h(p.target_score??'Não definida')+' · Referência reportada: '+h(p.reported_baseline_score??'Não fornecida')+' · Revisão: '+h(p.baseline_revision??'Não fornecida')+'</p><p>Obrigações preservadas: '+h(p.coverage?.clauses_preserved??p.clauses.length)+' · Sem classificação: '+h(p.coverage?.unmapped??'?')+'</p><details><summary>Consultar todas as cláusulas</summary><ol>'+p.clauses.map(c=>'<li>'+h(c.text)+' <small>('+h(c.section)+')</small></li>').join('')+'</ol></details>';
    out+='<h3>Experiências realmente executadas</h3>';
    const cases=Object.entries(mission.experiments||{});
-   out+=cases.length?'<div class="table-scroll"><table class="index"><thead><tr><th>Modelo arquivado</th><th>Variáveis</th><th>Objetivo</th><th>Verificação</th></tr></thead><tbody>'+cases.map(([name,x])=>'<tr><td>'+h(name)+'</td><td>'+h(x.variables_before??'?')+' → '+h(x.variables_after??'?')+'</td><td>'+h(x.objective??'Não determinado')+'</td><td>'+h(x.status)+' · '+h(x.optimality??'Não certificado')+'</td></tr>').join('')+'</tbody></table></div>':'<p>Não existem experiências executadas.</p>';
+   const handoff=mission.scientific_handoff;
+   if(handoff&&typeof handoff==='object'){
+     const ops=Array.isArray(handoff.capabilities_used)?handoff.capabilities_used:[];
+     out+='<p>Experiências executadas: <strong>'+h(handoff.executed_experiments??0)+'</strong> · Casos verificados: <strong>'+h(handoff.verified_cases??0)+'</strong> · Operadores mobilizados: '+h(ops.length)+'</p>';
+     if(ops.length)out+='<details><summary>Operadores efetivamente mobilizados</summary><ul>'+ops.map(op=>'<li>'+h(op)+'</li>').join('')+'</ul></details>';
+     if(handoff.cross_trial_verified_handoffs!=null)out+='<p>Transferências entre experiências verificadas: '+h(handoff.cross_trial_verified_handoffs)+'</p>';
+     if(handoff.limits)out+='<p>Orçamento por instância: '+h(handoff.limits.seconds_per_instance??'?')+' s · Orçamento total: '+h(handoff.limits.total_seconds??'?')+' s · CPU: '+h(handoff.limits.vcpus??'?')+' · Memória: '+h(handoff.limits.memory_gb??'?')+' GiB (limite por amostragem).</p>';
+     const rows=cases.flatMap(([family,x])=>Array.isArray(x?.cases)?x.cases.map(c=>({name:family+' / '+(c.instance||''),structure:c.structure,objective:c.verified===true?c.objective:null,verified:c.verified===true,proof:c.verified===true&&Array.isArray(c.trials)&&c.trials.some(t=>t.best_sha256===c.selected_witness_sha256&&t.proof_replayed===true&&t.eligible===true),seconds:c.elapsed_seconds,attempts:Array.isArray(c.trials)?c.trials.flatMap(t=>Array.isArray(t.events)?t.events.filter(e=>e.execution&&typeof e.execution==='object'):[]):[]})):[{name:family,structure:x?.family,objective:x?.result?.objective,verified:['CERTIFIED','VERIFIED_FEASIBLE'].includes(x?.status),proof:x?.status==='CERTIFIED',seconds:Number.isFinite(x?.elapsed_ns)?x.elapsed_ns/1e9:null,attempts:[]}]);
+     if(rows.length)out+='<div class="table-scroll"><table class="index"><thead><tr><th>Problema / instância</th><th>Estrutura</th><th>Objetivo</th><th>Verificação</th><th>Tempo (s)</th><th>Experiências</th></tr></thead><tbody>'+rows.map(c=>'<tr><td>'+h(c.name)+'</td><td>'+h(c.structure??'Não indicada')+'</td><td>'+h(c.verified?c.objective??'Ver evidência':'Não determinado')+'</td><td>'+h(c.proof?'Certificação reportada':c.verified?'Solução verificada — ótimo não demonstrado':'Não verificado')+'</td><td>'+h(Number.isFinite(c.seconds)?c.seconds.toFixed(3):'—')+'</td><td>'+h(c.attempts.length||'Ver recibo')+'</td></tr>').join('')+'</tbody></table></div>';
+     else out+='<p>Não existem experiências executadas com recibo.</p>';
+     if(handoff.new_solver_discovery===false)out+='<p>Não foi demonstrada a génese de um novo solver.</p>';
+     if(handoff.generalization==='NOT_TESTED')out+='<p>Generalização nesta missão: não testada.</p>';
+   }else out+=cases.length?'<div class="table-scroll"><table class="index"><thead><tr><th>Modelo arquivado</th><th>Variáveis</th><th>Objetivo</th><th>Verificação</th></tr></thead><tbody>'+cases.map(([name,x])=>'<tr><td>'+h(name)+'</td><td>'+h(x.variables_before??'?')+' → '+h(x.variables_after??'?')+'</td><td>'+h(x.objective??'Não determinado')+'</td><td>'+h(x.status)+' · '+h(x.optimality??'Não certificado')+'</td></tr>').join('')+'</tbody></table></div>':'<p>Não existem experiências executadas.</p>';
    out+='<h3>Bloqueios de execução</h3><ul>'+((mission.blockers||[]).map(b=>'<li>'+h(b.problem||b.requirement||'Tarefa')+' — '+h(b.reason)+'</li>').join(''))+'</ul>';
    out+='<p><strong>Pontuação oficial:</strong> '+h(mission.official_score??'Não medida')+'</p>';
  }
