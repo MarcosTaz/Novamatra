@@ -118,7 +118,7 @@ export function analysisView(job,a,token,child){
   }
   if(r.admitted_plan){
    const z=r.admitted_plan;
-   out+='<p><strong>Plano científico admitido: '+h(z.tasks.length)+' operações, orçamento declarado de '+h(z.seconds)+' segundos de solver.</strong></p><table class="index"><thead><tr><th>Tarefa</th><th>Operação</th><th>Variáveis</th><th>Restrições</th></tr></thead><tbody>'+z.tasks.map(t=>'<tr><td>'+h(t.id)+'</td><td>'+h(t.op)+'</td><td>'+h(t.variables??'—')+'</td><td>'+h(t.rows??'—')+'</td></tr>').join('')+'</tbody></table><p>'+h(z.scope)+'</p>';
+   out+='<p><strong>Plano científico admitido: '+h(z.tasks.length)+' operações, orçamento numérico declarado de '+h(z.seconds)+' segundos de solver'+(z.research_operations?' · '+h(z.research_operations)+' operação de investigação com orçamento próprio':'')+'.</strong></p><table class="index"><thead><tr><th>Tarefa</th><th>Operação</th><th>Variáveis</th><th>Restrições</th></tr></thead><tbody>'+z.tasks.map(t=>'<tr><td>'+h(t.id)+'</td><td>'+h(t.op)+'</td><td>'+h(t.variables??'—')+'</td><td>'+h(t.rows??'—')+'</td></tr>').join('')+'</tbody></table><p>'+h(z.scope)+'</p>';
   }
   if(e){
    out+='<p>Revisão declarada: '+h(e.source_revision??'Não indicada')+' · Estado declarado: '+h(e.source_status??'Não indicado')+'</p><p>'+h(e.scope)+'</p>';
