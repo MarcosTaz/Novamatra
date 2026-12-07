@@ -84,3 +84,18 @@ test('semantic candidates distinguish actual capabilities and missing adapters',
  const n=reportModel(job('SEMANTIC_DATA_EXECUTED',{answer:'Executado',semantic_execution:{status:'OK',operation:'knowledge_chemical_composition',result:{pairs:[{left:'a',right:'b',atomic_similarity_percent:40}]}}}));
  assert.match(readerHTML(n),/a \/ b: 40%/);
 });
+
+test('adaptive mission reports fresh case receipts without archived labels or claims of novelty',()=>{
+ const trial={eligible:true,proof_replayed:false,best_sha256:'w',events:[{operator:'<script>',execution:{exit:0}}]};
+ const cases=[{instance:'tiny_instance',structure:'exact_cover',objective:16,verified:true,elapsed_seconds:2.5,selected_witness_sha256:'w',trials:[trial]}];
+ const experiments={Hoffman:{status:'VERIFIED_FEASIBLE',cases}};
+ const m=reportModel(job('MISSION_PARTIALLY_EXECUTED',{answer:'Investigação executada',plan:{clauses:[{text:'Resolve',section:'goal'}]},mission:{experiments,official_score:null,scientific_handoff:{experiments,executed_experiments:1,verified_cases:1,capabilities_used:['<script>'],new_solver_discovery:false,generalization:'NOT_TESTED',cross_trial_verified_handoffs:0}}}));
+ const html=readerHTML(m);
+ assert.match(html,/Experiências executadas: <strong>1/);
+ assert.match(html,/Hoffman \/ tiny_instance/);
+ assert.match(html,/Solução verificada — ótimo não demonstrado/);
+ assert.match(html,/Não foi demonstrada a génese/);
+ assert.doesNotMatch(html,/Modelo arquivado|<script>/);
+ const unknown=reportModel(job('MISSION_ACCEPTED_GAPS',{plan:{clauses:[]},mission:{experiments:{},scientific_handoff:{executed_experiments:0,verified_cases:0,capabilities_used:[],new_solver_discovery:false}}}));
+ assert.match(readerHTML(unknown),/Não existem experiências executadas com recibo/);
+});
