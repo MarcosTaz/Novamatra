@@ -76,3 +76,11 @@ test('chemical comparison report separates molecular percentages from atomic fra
  const m=reportModel(job('COMPOSITION_COMPARISON_VERIFIED',r));const html=readerHTML(m);
  assert.match(html,/Composição molecular e atómica/);assert.match(html,/78.440%/);assert.match(html,/20.500%/);assert.match(html,/Dados de referência incorporados/);assert.doesNotMatch(html,/<script>/);assert.match(m.limits.join(' '),/tempo real/);
 });
+
+test('semantic candidates distinguish actual capabilities and missing adapters',()=>{
+ const r={semantic:{selection_method:'lexical_similarity',registered_operations:180,mapped_domains:15,candidates:[{domain:'materials',operation:null,required_evidence:['measurements'],source_candidate:'https://materialsproject.org/'},{domain:'<script>',operation:'knowledge_compare_series',required_evidence:['units'],source_candidate:'javascript:alert(1)'}],scope:'Sources not acquired'}};
+ const m=reportModel(job('CLARIFY',r));const html=readerHTML(m);
+ assert.match(html,/Interpretação transversal/);assert.match(html,/Sem adaptador qualificado/);assert.match(html,/knowledge_compare_series/);assert.doesNotMatch(html,/<script>|href="javascript:/);assert.match(html,/Não foi autorizada execução/);
+ const n=reportModel(job('SEMANTIC_DATA_EXECUTED',{answer:'Executado',semantic_execution:{status:'OK',operation:'knowledge_chemical_composition',result:{pairs:[{left:'a',right:'b',atomic_similarity_percent:40}]}}}));
+ assert.match(readerHTML(n),/a \/ b: 40%/);
+});

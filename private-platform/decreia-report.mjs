@@ -36,6 +36,11 @@ export function reportModel(job){
    answer=typeof r.answer==='string'?r.answer:'Tradução neural não certificada.';
    limits.push('Nenhuma tradução não confirmada constitui uma prova ou execução científica.');
    break;
+ case 'SEMANTIC_DATA_EXECUTED':
+ case 'SEMANTIC_DATA_UNRESOLVED':
+   answer=r.answer||'Consultar o contrato de dados e a execução.';
+   limits.push('O cálculo opera sobre dados explicitamente fornecidos; não valida a autenticidade das fontes.');
+   break;
  case 'COMPOSITION_COMPARISON_VERIFIED':
    answer=typeof r.answer==='string'?r.answer:'Composições químicas comparadas.';
    limits.push('Valores nominais de referência, com normalização das espécies listadas. A verificação aritmética não valida independentemente as medições nem demonstra causalidade.');
@@ -150,6 +155,22 @@ function researchDetails(m){
  if(Array.isArray(r.series)&&r.series.length>1)out+=r.series.slice(0,4).map(s=>'<h3>'+h(s.country?.name||'Série')+'</h3>'+seriesChart(s.observations,r.indicator_metadata?.unit||'')).join('');
  else out+=seriesChart(r.observations,r.unit||'');
  if(r.omega)out+=omegaDetails(r.omega.evidence,r.omega.names);
+ if(r.semantic){
+   const z=r.semantic;
+   out+='<h3>Interpretação transversal</h3><p>'+h(z.selection_method==='qualified_local_embedding'?'Recuperação neural local qualificada':'Recuperação lexical local')+' · '+h(z.registered_operations??'?')+' operações registadas · '+h(z.mapped_domains??'?')+' domínios descritos.</p>';
+   out+='<p>Hipóteses de interpretação, não respostas demonstradas. Não foi autorizada execução apenas pela semelhança.</p>';
+   if(z.candidates?.length)out+='<div class="table-scroll"><table class="index"><thead><tr><th>Domínio candidato</th><th>Capacidade disponível</th><th>Dados necessários</th><th>Fonte potencial</th></tr></thead><tbody>'+z.candidates.map(c=>'<tr><td>'+h(c.domain)+'</td><td>'+h(c.operation||'Sem adaptador qualificado')+'</td><td>'+h((c.required_evidence||[]).join('; '))+'</td><td>'+(sourceURL(c.source_candidate)?'<a href="'+h(sourceURL(c.source_candidate))+'">Consultar fonte potencial</a>':'—')+'</td></tr>').join('')+'</tbody></table></div>';
+   else out+='<p>Não foi identificado um domínio suficientemente semelhante.</p>';
+   out+='<p>'+h(z.scope||'')+'</p>';
+ }
+ if(r.semantic_execution){
+   const z=r.semantic_execution,v=z.result||{};
+   out+='<h3>Execução por contrato de dados</h3><p>Operação: '+h(z.operation||'')+' · Estado: '+h(z.status||'')+'</p>';
+   if(v.objective!=null)out+='<p>Objetivo: '+h(v.objective)+' · '+h(z.verification?.verified_feasible?'Atribuição verificada':'Verificação não concluída')+'</p>';
+   if(v.comparison_status)out+='<p>Comparação: '+h(v.comparison_status)+'</p>';
+   if(Array.isArray(v.pairs))out+='<ul>'+v.pairs.map(p=>'<li>'+h(p.left+' / '+p.right)+': '+h(p.atomic_similarity_percent)+'%</li>').join('')+'</ul>';
+   out+='<details><summary>Resultado técnico integral</summary><pre>'+h(JSON.stringify(z,null,2))+'</pre></details>';
+ }
  if(Array.isArray(r.composition?.rows)){
    const z=r.composition;
    out+='<h3>Composição molecular e atómica</h3><div class="table-scroll"><table class="index"><thead><tr><th>Planeta</th><th>Gases (% volume nominal)</th><th>Átomos (% dos átomos contabilizados)</th></tr></thead><tbody>'+z.rows.map(x=>'<tr><td>'+h(x.name)+'</td><td>'+h(Object.entries(x.reported_volume_percent||{}).map(([k,v])=>k+' '+v+'%').join(' · '))+'</td><td>'+h(Object.entries(x.atom_percent||{}).map(([k,v])=>k+' '+Number(v).toFixed(3)+'%').join(' · '))+'</td></tr>').join('')+'</tbody></table></div>';
