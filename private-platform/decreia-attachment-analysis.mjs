@@ -33,7 +33,7 @@ function scientific(root){
  const receipt=obj(root.result)&&typeof root.job_id==='string'&&typeof root.commit==='string';
  const r=receipt?root.result:root;
  const candidates=[r,r.structured,r.mission];
- if(obj(r.results))for(const x of Object.values(r.results).slice(0,12))if(obj(x)&&['R180_FRONTIER_PUBLIC_DATA','R181_FRONTIER_COMPETITIVE','FRONTIER_R180_PUBLIC_BENCHMARK'].includes(x.origin)||obj(x?.result))candidates.push(x?.result);
+ if(obj(r.results))for(const x of Object.values(r.results).slice(0,12))if(obj(x?.result))candidates.push(x.result);
  for(const x of candidates){
   if(!obj(x))continue;
   const battery=Array.isArray(x.rows)&&['r176','r177','r181'].includes(x.candidate)&&typeof x.profile==='string';

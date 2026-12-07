@@ -82,6 +82,12 @@ export function reportModel(job){
  case 'INVENTORY':answer='Inventário de '+(r.routes?.length||0)+' rotas registadas.';break;
  default:answer='Estado da execução: '+receipt.status+'. Consulte a evidência técnica; não foi inferida uma conclusão adicional.';
  }
+ const competitive=Object.values(r.results||{}).filter(x=>x?.origin==='R180_PRIVATE_COMPETITIVE_BRIDGE'&&x.result?.family_choices).map(x=>x.result);
+ if(competitive.length){
+   answer=competitive.map(x=>'Comparação científica R176/R181: '+(x.baseline?.valid_executions??0)+'/'+(x.baseline?.executions??0)+' execuções de referência válidas e '+(x.trials?.valid_executions??0)+'/'+(x.trials?.executions??0)+' experiências candidatas válidas. Pontuação pública medida: '+(x.public_score??'Não determinada')+'. Pontuação oficial não medida.').join('\n');
+   limits.push('Comparação pública de variantes existentes; não constitui descoberta algorítmica geral, generalização independente ou classificação oficial.');
+   limits.push('Os resultados não promovem nem submetem automaticamente código competitivo.');
+ }
  const frontiers=Object.values(r.results||{}).filter(x=>x?.origin==='I114_PROOF_FRONTIER').map(x=>x.result);
  if(frontiers.length){
    answer=frontiers.map(x=>x.qualification==='INFEASIBLE'?'Fronteira inviável: as rotas fornecidas não cobrem todas as obrigações.':x.complete_coverage===true?'Fronteira de prova: '+x.queries+' investigações, '+x.unique_obligations+' obrigações distintas, custo '+x.cost+' (limite inferior '+x.lower_bound+'). '+(x.qualification==='OPTIMAL_FINITE_MODEL'?'Ótimo demonstrado no modelo fornecido.':'Solução viável; optimalidade ainda não demonstrada.'): 'Fronteira não resolvida.').join('\n');
@@ -139,6 +145,15 @@ function researchDetails(m){
  if(Array.isArray(r.series)&&r.series.length>1)out+=r.series.slice(0,4).map(s=>'<h3>'+h(s.country?.name||'Série')+'</h3>'+seriesChart(s.observations,r.indicator_metadata?.unit||'')).join('');
  else out+=seriesChart(r.observations,r.unit||'');
  if(r.omega)out+=omegaDetails(r.omega.evidence,r.omega.names);
+ for(const row of Object.values(r.results||{})){
+   const z=row?.result;
+   if(row?.origin!=='R180_PRIVATE_COMPETITIVE_BRIDGE'||!z?.family_choices)continue;
+   out+='<h3>FrontierOR — comparação executada</h3><div class="table-scroll"><table class="index"><thead><tr><th>Problema</th><th>Versão selecionada</th><th>Decisão</th></tr></thead><tbody>'+Object.entries(z.family_choices).map(([p,c])=>'<tr><td>'+h(p)+'</td><td>'+h(c.selection??'—')+'</td><td>'+h(c.reason??'—')+'</td></tr>').join('')+'</tbody></table></div>';
+   const cases=[...(z.baseline?.rows||[]),...(z.trials?.rows||[])];
+   out+='<h3>Objetivos medidos por instância</h3><div class="table-scroll"><table class="index"><thead><tr><th>Problema / instância</th><th>Versão</th><th>Objetivo</th><th>Elegível</th><th>Tempo (s)</th></tr></thead><tbody>'+cases.map(c=>'<tr><td>'+h(c.problem+' / '+c.instance)+'</td><td>'+h(c.mode??'—')+'</td><td>'+h(c.objective??'—')+'</td><td>'+h(c.eligible===true?'Sim':'Não')+'</td><td>'+h(c.wall??'—')+'</td></tr>').join('')+'</tbody></table></div>';
+   out+='<p>Pontuação pública medida: '+h(z.public_score??'Não determinada')+' · Pontuação oficial: não medida.</p><p>'+h(z.scope??'')+'</p>';
+   if(z.evidence_artifact)out+='<p class="small">Artefacto de evidência no workflow privado: '+h(z.evidence_artifact)+'</p>';
+ }
  for(const row of Object.values(r.results||{}))if(row?.origin==='OMEGA_R4_CERTIFIED_WORKSPACE')out+=omegaDetails(row.result);
  if(Array.isArray(r.consultation?.tasks)){
    const labels={CERTIFIED:'Certificado',VERIFIED_FEASIBLE:'Solução admissível; ótimo não certificado',UNRESOLVED:'Não resolvido'};

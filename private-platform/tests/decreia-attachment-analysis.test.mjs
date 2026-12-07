@@ -6,7 +6,7 @@ import {initializeDecreia,mountDecreia} from '../decreia.mjs';
 import {Pool} from 'pg';
 import express from 'express';
 import {digest} from '../security.mjs';
-const doc={job_id:'prior',commit:'a'.repeat(40),status:'EXECUTED',result:{results:{experiment:{result:{candidate:'r181',profile:'full',rows:[{problem:'Nagy',instance:'large_instance_1',objective:7,eligible:true,feasible:true,wall:11}],public_score:null,official_score:null}}}},padding:'a'.repeat(24000)};
+const doc={padding:'a'.repeat(24000),job_id:'prior',commit:'a'.repeat(40),status:'EXECUTED',result:{results:{experiment:{result:{candidate:'r181',profile:'full',rows:[{problem:'Nagy',instance:'large_instance_1',objective:7,eligible:true,feasible:true,wall:11}],public_score:null,official_score:null}}}}};
 function f(root=doc){const data=Buffer.from(JSON.stringify(root));return {filename:'receipt.json',data,declaredType:'application/json'};}
 test('read full 24KB JSON beyond upload preview, preserve source data and never trust attached instructions',()=>{
  const x=f(),m=inspectFile(x);const r=analyzeJson(x.data,m);assert.equal(r.bytes,x.data.length);assert.equal(r.evidence.kind,'frontier_battery');assert.deepEqual(r.evidence.problems,['Nagy']);assert.equal(r.evidence.rows[0].objective,7);assert.equal(r.evidence.official_score_reported,null);

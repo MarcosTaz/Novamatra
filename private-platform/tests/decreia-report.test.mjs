@@ -64,3 +64,9 @@ test('Omega R4 report shows independent replay and distinguishes deferred fronti
  const inv=reportModel(job('OMEGA_INVARIANTS_VERIFIED',{answer:'Verificado',omega:{names:['<script>','y'],evidence:{invariants:[{terms:[[[2,0],-1],[[0,1],1]],sha256:'h'}],degree:2}}}));
  assert.match(readerHTML(inv),/&lt;script&gt;/);assert.doesNotMatch(readerHTML(inv),/<script>/);
 });
+
+test('derived Frontier comparison reports measured rows, candidate decisions and score separately',()=>{
+ const r={status:'OK',baseline:{valid_executions:6,executions:6,rows:[{problem:'Nagy',instance:'tiny_instance',mode:'r176',objective:7,eligible:true,wall:0.1}]},trials:{valid_executions:2,executions:2,rows:[{problem:'Nagy',instance:'tiny_instance',mode:'r181',objective:7,eligible:true,wall:0.2}]},family_choices:{Nagy:{selection:'r176',reason:'NO_MEASURED_OBJECTIVE_GAIN'}},public_score:null,official_score:null,scope:'public experiment'};
+ const m=reportModel(job('EXECUTED',{results:{f:{origin:'R180_PRIVATE_COMPETITIVE_BRIDGE',result:r}}}));
+ const html=readerHTML(m);assert.match(html,/6\/6 execuções de referência válidas/);assert.match(html,/NO_MEASURED_OBJECTIVE_GAIN/);assert.match(html,/Nagy \/ tiny_instance/);assert.match(html,/Pontuação oficial: não medida/);assert.match(m.limits.join(' '),/não promovem/);
+});
