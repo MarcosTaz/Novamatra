@@ -70,3 +70,9 @@ test('derived Frontier comparison reports measured rows, candidate decisions and
  const m=reportModel(job('EXECUTED',{results:{f:{origin:'R180_PRIVATE_COMPETITIVE_BRIDGE',result:r}}}));
  const html=readerHTML(m);assert.match(html,/6\/6 execuções de referência válidas/);assert.match(html,/NO_MEASURED_OBJECTIVE_GAIN/);assert.match(html,/Nagy \/ tiny_instance/);assert.match(html,/Pontuação oficial: não medida/);assert.match(m.limits.join(' '),/não promovem/);
 });
+
+test('chemical comparison report separates molecular percentages from atomic fractions and shows sources',()=>{
+ const r={answer:'Comparação calculada',plan:{sources:[{name:'NASA',url:'https://example.org/data',scope:'snapshot'}]},composition:{rows:[{name:'<script>Terra',reported_volume_percent:{N2:'78.08'},atom_percent:{N:78.44}}],pairs:[{left:'Terra',right:'Marte',atomic_similarity_percent:20.5,shared_elements:['N','O']}],method:'overlap',scope:'nominal',certificate_sha256:'abc'}};
+ const m=reportModel(job('COMPOSITION_COMPARISON_VERIFIED',r));const html=readerHTML(m);
+ assert.match(html,/Composição molecular e atómica/);assert.match(html,/78.440%/);assert.match(html,/20.500%/);assert.match(html,/Dados de referência incorporados/);assert.doesNotMatch(html,/<script>/);assert.match(m.limits.join(' '),/tempo real/);
+});

@@ -36,6 +36,11 @@ export function reportModel(job){
    answer=typeof r.answer==='string'?r.answer:'Tradução neural não certificada.';
    limits.push('Nenhuma tradução não confirmada constitui uma prova ou execução científica.');
    break;
+ case 'COMPOSITION_COMPARISON_VERIFIED':
+   answer=typeof r.answer==='string'?r.answer:'Composições químicas comparadas.';
+   limits.push('Valores nominais de referência, com normalização das espécies listadas. A verificação aritmética não valida independentemente as medições nem demonstra causalidade.');
+   limits.push('Não foi feita aquisição de dados em tempo real nesta execução.');
+   break;
  case 'CONSULTATION_CERTIFIED':
  case 'CONSULTATION_PARTIAL':
  case 'CONSULTATION_UNRESOLVED':
@@ -96,7 +101,7 @@ export function reportModel(job){
  if(receipt.native_status==='ORIGINAL_SUBMOTOR_INVENTORY_INCOMPLETE')limits.push('Inventário dos submotores originais ainda incompleto.');
  if(r.admission)limits.push('Admissão: '+r.admission);
  if(r.reason)limits.push('Motivo técnico: '+r.reason);
- const sources=[...(Array.isArray(p.sources)?p.sources.map(s=>({name:s.name,url:s.url,scope:'Fonte potencial: '+(s.scope||'')})):[]),...(Array.isArray(r.discovery?.records)?r.discovery.records.map(s=>({name:s.title,url:s.url,scope:'Metadados bibliográficos; conteúdo não validado'})):[])];
+ const sources=[...(Array.isArray(p.sources)?p.sources.map(s=>({name:s.name,url:s.url,scope:(receipt.status==='COMPOSITION_COMPARISON_VERIFIED'?'Dados de referência incorporados: ':'Fonte potencial: ')+(s.scope||'')})):[]),...(Array.isArray(r.discovery?.records)?r.discovery.records.map(s=>({name:s.title,url:s.url,scope:'Metadados bibliográficos; conteúdo não validado'})):[])];
  if(r.dataset&&typeof r.dataset.url==='string')sources.push({name:r.dataset.name,url:r.dataset.url,scope:r.dataset.scope});
  if(Array.isArray(r.coverage?.missing_years)&&r.coverage.missing_years.length)limits.push('Anos sem observações: '+r.coverage.missing_years.join(', '));
  if(Array.isArray(r.series))for(const s of r.series){
@@ -145,6 +150,12 @@ function researchDetails(m){
  if(Array.isArray(r.series)&&r.series.length>1)out+=r.series.slice(0,4).map(s=>'<h3>'+h(s.country?.name||'Série')+'</h3>'+seriesChart(s.observations,r.indicator_metadata?.unit||'')).join('');
  else out+=seriesChart(r.observations,r.unit||'');
  if(r.omega)out+=omegaDetails(r.omega.evidence,r.omega.names);
+ if(Array.isArray(r.composition?.rows)){
+   const z=r.composition;
+   out+='<h3>Composição molecular e atómica</h3><div class="table-scroll"><table class="index"><thead><tr><th>Planeta</th><th>Gases (% volume nominal)</th><th>Átomos (% dos átomos contabilizados)</th></tr></thead><tbody>'+z.rows.map(x=>'<tr><td>'+h(x.name)+'</td><td>'+h(Object.entries(x.reported_volume_percent||{}).map(([k,v])=>k+' '+v+'%').join(' · '))+'</td><td>'+h(Object.entries(x.atom_percent||{}).map(([k,v])=>k+' '+Number(v).toFixed(3)+'%').join(' · '))+'</td></tr>').join('')+'</tbody></table></div>';
+   out+='<h3>Semelhança entre composições atómicas</h3><div class="table-scroll"><table class="index"><thead><tr><th>Par</th><th>Semelhança nominal</th><th>Elementos em comum no modelo</th></tr></thead><tbody>'+(z.pairs||[]).map(x=>'<tr><td>'+h(x.left+' / '+x.right)+'</td><td>'+h(Number(x.atomic_similarity_percent).toFixed(3)+'%')+'</td><td>'+h((x.shared_elements||[]).join(', '))+'</td></tr>').join('')+'</tbody></table></div>';
+   out+='<p>'+h(z.method||'')+'</p><p>'+h(z.scope||'')+'</p><p class="small">SHA-256 do cálculo: '+h(z.certificate_sha256||'')+'</p>';
+ }
  for(const row of Object.values(r.results||{})){
    const z=row?.result;
    if(row?.origin!=='R180_PRIVATE_COMPETITIVE_BRIDGE'||!z?.family_choices)continue;
