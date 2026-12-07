@@ -120,3 +120,42 @@ test('empty instruction with unrecognized array can explicitly request current i
   const child=(await query('SELECT * FROM nm_decreia_jobs WHERE attachment_parent_id=$1',[id])).rows[0];assert.equal(child.mode,'inventory');assert.equal(child.command,'');assert.equal(child.attachment_scope,scope);
  }finally{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);await pool.end();}
 });
+
+import {admitUploadedPlan} from '../decreia-plan-admission.mjs';
+function numericPlan(){
+ const model={schema:'mathir.binary-rational.v1',variables:['x0','x1'],rows:[[[['x0','1'],['x1','1']], '<=', '1']],cost:[['x0','-1'],['x1','-2']],offset:'2'};
+ return [{id:'inventory',op:'knowledge_frontier_inventory',args:{},deps:[]},{id:'solve',op:'knowledge_r175_optimize',args:{model,seconds:10},deps:['inventory']},...['00','01','10','11'].map(i=>({id:'prove_no_better_'+i,op:'knowledge_r174_optimize',args:{model,seconds:10,query:'count_and_optimum'},deps:['inventory']}))];
+}
+test('six-task numerical plan admitted, unknown operations, dependencies, references and excessive budgets rejected',()=>{
+ const p=numericPlan(),a=admitUploadedPlan(p);assert.equal(a.tasks.length,6);assert.equal(a.seconds,50);
+ const x=f(p),r=analyzeJson(x.data,inspectFile(x));assert.equal(r.status,'SCIENTIFIC_PLAN_ADMITTED');
+ assert.match(analysisView({id:'test'},{reports:[r],uploaded_plan:r,scope:'local'},'',null),/Executar plano científico anexado/);
+ for(const mutate of [p=>p[1].op='shell',p=>p[1].deps=['missing'],p=>p[1].args.model.rows[0][0][0][0]='not_in_model',p=>p[1].args.model.cost[0][1]={'$task':'inventory'},p=>p[1].args.seconds=100,p=>p[1].args.path='/tmp']){
+   const q=structuredClone(p);mutate(q);assert.equal(admitUploadedPlan(q),null);
+ }
+});
+test('uploaded numerical plan produces exact scoped order and can coexist with inventory',{skip:!process.env.DECREIA_INTAKE_TEST_DATABASE_URL},async()=>{
+ const pool=new Pool({connectionString:process.env.DECREIA_INTAKE_TEST_DATABASE_URL}),query=(q,p)=>pool.query(q,p);
+ const id='12345678-1234-4234-8123-123456789ac4',scope='session:'+digest('9'.repeat(64)),other='session:'+digest('8'.repeat(64));let server;
+ try{
+  await initializeDecreia(query);await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);
+  await query("INSERT INTO nm_decreia_sessions(id_digest,csrf,expires_at) VALUES($1,'csrf-test',now()+interval '1 hour') ON CONFLICT(id_digest) DO UPDATE SET csrf=EXCLUDED.csrf,expires_at=EXCLUDED.expires_at",[digest('9'.repeat(64))]);
+  const app=express();app.use(express.urlencoded({extended:false}));
+  const wrap=g=>(req,res,next)=>Promise.resolve(g(req,res,next)).catch(next);
+  mountDecreia(app,{query,pool,wrap,page:(t,b)=>b,requireAdmin:(q,s,n)=>s.sendStatus(403),requireCsrf:(q,s,n)=>s.sendStatus(403),csrf:()=>'',limit:(q,s,n)=>n(),audit:async()=>{}});
+  server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port;
+  const auth={cookie:'__Host-nm_decreia='+'9'.repeat(64)};
+  const x=f(numericPlan());x.data=Buffer.from(x.data.toString()+'\n');
+  await storeAttachedOrder(pool,{id,command:'Inventário',scope,files:[x]});
+  await createDerivedOrder(pool,id,scope,'inventory');
+  const parent=base+'/decreia/pedidos/'+id;
+  assert.match(await (await fetch(parent,{headers:auth})).text(),/Executar plano científico anexado/);
+  const post=()=>fetch(parent+'/analisar',{method:'POST',headers:{...auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({_csrf:'csrf-test',action:'uploaded_plan'}),redirect:'manual'});
+  const a=await post();assert.equal(a.status,303);const b=await post();assert.equal(b.headers.get('location'),a.headers.get('location'));
+  const child=(await query("SELECT * FROM nm_decreia_jobs WHERE attachment_parent_id=$1 AND mode='plan'",[id])).rows[0];
+  assert.equal(child.command,x.data.toString());assert.equal(child.request_sha256,inspectFile(x).sha256);assert.equal(child.attachment_scope,scope);assert.equal(child.status,'BLOCKED_CONFIG');
+  assert.equal(await createDerivedOrder(pool,id,other,'uploaded_plan'),null);
+  assert.equal((await query('SELECT id FROM nm_decreia_jobs WHERE attachment_parent_id=$1',[id])).rowCount,2);
+  assert.match(await (await fetch(parent,{headers:auth})).text(),/Consultar execução do plano anexado/);
+ }finally{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);await pool.end();}
+});

@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {escapeHTML as h} from './security.mjs';
 import {hash,normalizeOrder,detectMode} from './decreia-bridge.mjs';
 import {listFiles,readFile} from './decreia-intake.mjs';
+import {admitUploadedPlan} from './decreia-plan-admission.mjs';
 const PROBLEMS=['Hoffman','Barnhart','Fischetti','Bodur','Cordeau','Nagy'];
 const LIMIT=1024*1024;
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -82,9 +83,9 @@ export function analyzeJson(data,metadata){
  if(!Buffer.isBuffer(data)||data.length>LIMIT)throw Error('JSON_SIZE_LIMIT');
  if(hash(data)!==metadata.sha256)throw Error('ATTACHMENT_HASH_MISMATCH');
  const text=new TextDecoder('utf-8',{fatal:true}).decode(data);
- const root=JSON.parse(text),stats=profile(root),evidence=scientific(root),array_inventory=arrayInventory(root);
- return {filename:metadata.filename,sha256:metadata.sha256,bytes:data.length,stats,array_inventory,keys:obj(root)?Object.keys(root).slice(0,50).map(x=>clip(x)):[],evidence,
-  status:evidence?'SCIENTIFIC_CONTEXT_RECOGNIZED':'JSON_READ_NO_EXECUTION_ADAPTER'};
+ const root=JSON.parse(text),stats=profile(root),evidence=scientific(root),array_inventory=arrayInventory(root),admitted=data.length<=12000?admitUploadedPlan(root):null;
+ return {filename:metadata.filename,sha256:metadata.sha256,bytes:data.length,stats,array_inventory,admitted_plan:admitted,keys:obj(root)?Object.keys(root).slice(0,50).map(x=>clip(x)):[],evidence,
+  status:admitted?'SCIENTIFIC_PLAN_ADMITTED':evidence?'SCIENTIFIC_CONTEXT_RECOGNIZED':'JSON_READ_NO_EXECUTION_ADAPTER'};
 }
 export async function analyzeAttached(query,job,scope){
  const files=await listFiles(query,job.id,scope),reports=[];let total=0;
@@ -100,8 +101,10 @@ export async function analyzeAttached(query,job,scope){
  // Bodur and Nagy; no claim that all six get novel algorithms.
  const inventory=typeof job.command==='string'&&detectMode(job.command)==='inventory';
  const plan=!inventory&&supported.length?[{id:'frontier_review',op:'knowledge_frontier_challenge',args:{profile:'full',seconds:60,parallelism:2},deps:[]}]:null;
- const inventory_available=inventory||(!String(job.command??'').trim()&&!plan);
- return {reports,plan,inventory,inventory_available,source_hashes:inventory?reports.map(x=>x.sha256):supported.map(x=>x.sha256),scope:'Leitura integral dos JSON suportados, até 1 MiB no total. Não é uma certificação dos resultados importados.'};
+ const uploaded=reports.filter(r=>r.admitted_plan);
+ const uploaded_plan=uploaded.length===1?uploaded[0]:null;
+ const inventory_available=inventory||(!String(job.command??'').trim()&&!plan&&!uploaded_plan);
+ return {reports,plan,inventory,inventory_available,uploaded_plan,source_hashes:inventory?reports.map(x=>x.sha256):supported.map(x=>x.sha256),scope:'Leitura integral dos JSON suportados, até 1 MiB no total. Não é uma certificação dos resultados importados.'};
 }
 export function analysisView(job,a,token,child){
  if(!a.reports.length&&!child&&!a.inventory_available)return '';
@@ -113,6 +116,10 @@ export function analysisView(job,a,token,child){
    const z=r.array_inventory;
    out+='<p>Inventário estrutural: '+h(z.items)+' elementos na lista JSON. Não constitui verificação científica.</p><details><summary>Estrutura de cada elemento ('+h(z.listed)+' de '+h(z.items)+')</summary><table class="index"><thead><tr><th>Elemento</th><th>Tipo</th><th>Campos e tipos</th></tr></thead><tbody>'+z.members.map(m=>'<tr><td>'+h(m.index)+'</td><td>'+h(m.type)+'</td><td>'+h(m.fields.map(f=>f.name+' : '+f.type+(f.size===null?'':' ('+f.size+')')).join('; ')|| (m.size===null?'—':String(m.size)+' elementos'))+'</td></tr>').join('')+'</tbody></table></details>';
   }
+  if(r.admitted_plan){
+   const z=r.admitted_plan;
+   out+='<p><strong>Plano científico admitido: '+h(z.tasks.length)+' operações, orçamento declarado de '+h(z.seconds)+' segundos de solver.</strong></p><table class="index"><thead><tr><th>Tarefa</th><th>Operação</th><th>Variáveis</th><th>Restrições</th></tr></thead><tbody>'+z.tasks.map(t=>'<tr><td>'+h(t.id)+'</td><td>'+h(t.op)+'</td><td>'+h(t.variables??'—')+'</td><td>'+h(t.rows??'—')+'</td></tr>').join('')+'</tbody></table><p>'+h(z.scope)+'</p>';
+  }
   if(e){
    out+='<p>Revisão declarada: '+h(e.source_revision??'Não indicada')+' · Estado declarado: '+h(e.source_status??'Não indicado')+'</p><p>'+h(e.scope)+'</p>';
    if(e.inventory){
@@ -123,11 +130,16 @@ export function analysisView(job,a,token,child){
     out+='<div class="table-scroll"><table class="index"><thead><tr><th>Problema</th><th>Registos</th><th>Não elegíveis</th><th>Objetivos declarados elegíveis</th></tr></thead><tbody>'+e.findings.map(x=>'<tr><td>'+h(x.problem)+'</td><td>'+h(x.records)+'</td><td>'+h(x.ineligible)+'</td><td>'+h(x.objectives)+'</td></tr>').join('')+'</tbody></table></div>';
     if(e.observations.length)out+='<details><summary>Resultados por instância</summary><div class="table-scroll"><table class="index"><thead><tr><th>Problema / instância</th><th>Versão</th><th>Objetivo declarado</th><th>Elegibilidade declarada</th><th>Tempo (s)</th></tr></thead><tbody>'+e.observations.map(x=>'<tr><td>'+h(x.problem+' / '+x.instance)+'</td><td>'+h(x.revision??'—')+'</td><td>'+h(x.objective??'—')+'</td><td>'+h(x.eligible===true?'Sim':x.eligible===false?'Não':'Desconhecida')+'</td><td>'+h(x.wall_seconds??'—')+'</td></tr>').join('')+'</tbody></table></div></details>';
    }
-  }else if(r.stats)out+='<p>Conteúdo lido, mas não existe ainda um adaptador científico para esta estrutura. Nenhum cálculo foi realizado.</p>';
+  }else if(r.stats&&!r.admitted_plan)out+='<p>Conteúdo lido, mas não existe ainda um adaptador científico para esta estrutura. Nenhum cálculo foi realizado.</p>';
   return out+'</article>';
  }).join('');
+ const children=Array.isArray(child)?child:child?[child]:[];
+ const planChild=children.find(c=>c.adapter==='uploaded_plan');
+ const ordinary=children.find(c=>c.adapter!=='uploaded_plan');
+ const uploadAction=a.uploaded_plan?(planChild?'<p><a class="btn" href="/decreia/pedidos/'+h(planChild.id)+'">Consultar execução do plano anexado</a> · '+h(planChild.status)+'</p>':'<p>Ao executar, o plano matemático validado será enviado ao motor científico privado. Não serão enviados outros anexos. O resultado depende da execução e dos verificadores.</p><form method="post" action="/decreia/pedidos/'+h(job.id)+'/analisar"><input type="hidden" name="action" value="uploaded_plan">'+token+'<button class="btn" type="submit">Executar plano científico anexado</button></form>'):'';
+ child=ordinary;
  const next=child?'<p><a class="btn" href="/decreia/pedidos/'+h(child.id)+'">Consultar execução científica associada</a> · '+h(child.status)+'</p>':a.inventory_available?'<p>O pedido de inventário consulta o motor atual independentemente do anexo. Os ficheiros permanecem privados e não são enviados.</p><form method="post" action="/decreia/pedidos/'+h(job.id)+'/analisar"><input type="hidden" name="action" value="inventory">'+token+'<button class="btn" type="submit">Consultar inventário atual do DECREIA</button></form>':a.plan?'<p>Experiência disponível: comparar R176 e R181 nos seis problemas públicos, com 60 segundos por solver e verificadores existentes. R181 contém variantes para Bodur e Nagy; não inventa automaticamente algoritmos para todos os problemas. O anexo original não é enviado. Esta experiência não prova uma melhoria antes de ser executada.</p><form method="post" action="/decreia/pedidos/'+h(job.id)+'/analisar"><input type="hidden" name="action" value="frontier_comparison">'+token+'<button class="btn" type="submit">Executar comparação científica FrontierOR</button></form>':'<p>Não existe um plano de execução qualificado para estes anexos.</p>';
- return '<section><h2>Análise do conteúdo e execução científica</h2><p>'+h(a.scope)+'</p>'+body+next+'</section>';
+ return '<section><h2>Análise do conteúdo e execução científica</h2><p>'+h(a.scope)+'</p>'+body+uploadAction+(a.uploaded_plan&&!child&&!a.inventory_available&&!a.plan?'':next)+'</section>';
 }
 export async function createDerivedOrder(pool,id,scope,action='frontier_comparison'){
  const db=await pool.connect();const query=(q,p)=>db.query(q,p);
@@ -136,14 +148,28 @@ export async function createDerivedOrder(pool,id,scope,action='frontier_comparis
   const j=(await query("SELECT * FROM nm_decreia_jobs WHERE id=$1 AND attachment_scope IS NOT NULL AND ($2='owner' OR attachment_scope=$2) FOR UPDATE",[id,scope])).rows[0];
   if(!j){await query('ROLLBACK');return null;}
   const explicitInventory=detectMode(j.command)==='inventory',empty=!j.command.trim(),inventory=action==='inventory';
-  if((inventory&&!explicitInventory&&!empty)||(!inventory&&(explicitInventory||action!=='frontier_comparison'))){await query('ROLLBACK');return {unsupported:true};}
-  const existing=(await query('SELECT * FROM nm_decreia_jobs WHERE attachment_parent_id=$1',[id])).rows[0];
+  const uploaded=action==='uploaded_plan';
+  if(!uploaded&&((inventory&&!explicitInventory&&!empty)||(!inventory&&(explicitInventory||action!=='frontier_comparison')))){await query('ROLLBACK');return {unsupported:true};}
+  const existing=(await query('SELECT * FROM nm_decreia_jobs WHERE attachment_parent_id=$1 AND attachment_context->>\'adapter\'=$2',[id,action])).rows[0];
   if(existing){await query('COMMIT');return {created:false,job:existing};}
   // Inventory is independent of parsing: even a malformed/non-JSON file
   // cannot block it. Record source hashes for linkage, never send bytes.
   const a=inventory?{source_hashes:(await listFiles(query,id,scope)).map(x=>x.metadata.sha256)}:await analyzeAttached(query,j,scope);
-  if(!inventory&&!a.plan){await query('ROLLBACK');return {unsupported:true};}
-  const order=inventory?normalizeOrder('inventory',''):normalizeOrder('plan',JSON.stringify(a.plan)),child=randomUUID();
+  let order;
+  if(uploaded){
+   if(!a.uploaded_plan){await query('ROLLBACK');return {unsupported:true};}
+   const files=await listFiles(query,id,scope),matches=files.filter(x=>x.metadata.sha256===a.uploaded_plan.sha256);
+   if(matches.length!==1){await query('ROLLBACK');return {unsupported:true};}
+   const row=await readFile(query,id,matches[0].ordinal,scope);
+   if(!row||!analyzeJson(row.payload,matches[0].metadata).admitted_plan){await query('ROLLBACK');return {unsupported:true};}
+   const command=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(row.payload);
+   order=normalizeOrder('plan',command);
+   if(order.digest!==a.uploaded_plan.sha256){await query('ROLLBACK');return {unsupported:true};}
+   a.source_hashes=[a.uploaded_plan.sha256];
+  }else if(inventory)order=normalizeOrder('inventory','');
+  else if(a.plan)order=normalizeOrder('plan',JSON.stringify(a.plan));
+  else{await query('ROLLBACK');return {unsupported:true};}
+  const child=randomUUID();
   const r=await query("INSERT INTO nm_decreia_jobs(id,mode,command,request_sha256,status,attachment_scope,attachment_parent_id,attachment_context) VALUES($1,$2,$3,$4,'RECEIVED',$5,$6,$7) RETURNING *",[child,order.mode,order.command,order.digest,j.attachment_scope,id,JSON.stringify({source_hashes:a.source_hashes,adapter:action,original_request_preserved_at:id})]);
   await query('COMMIT');return {created:true,job:r.rows[0]};
  }catch(e){await query('ROLLBACK');throw e;}finally{db.release();}
