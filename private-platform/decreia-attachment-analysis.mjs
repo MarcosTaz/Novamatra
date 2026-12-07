@@ -68,12 +68,22 @@ function scientific(root){
  }
  return receipt?{kind:'decreia_receipt',source_revision:clip(root.commit),source_status:clip(root.status),scope:'Recibo reconhecido, mas sem adaptador científico de execução para este conteúdo.'}:null;
 }
+// A document inventory is not a mathematical proof. Report actual array
+// members and fields without interpreting arbitrary values as commands.
+function arrayInventory(root){
+ if(!Array.isArray(root))return null;
+ const shape=x=>x===null?'null':Array.isArray(x)?'array':typeof x;
+ return {items:root.length,listed:Math.min(root.length,100),
+  members:root.slice(0,100).map((x,i)=>({index:i+1,type:shape(x),
+   fields:obj(x)?Object.entries(x).slice(0,40).map(([name,value])=>({name:clip(name,100),type:shape(value),size:Array.isArray(value)?value.length:obj(value)?Object.keys(value).length:null})):[],
+   size:Array.isArray(x)?x.length:obj(x)?Object.keys(x).length:null}))};
+}
 export function analyzeJson(data,metadata){
  if(!Buffer.isBuffer(data)||data.length>LIMIT)throw Error('JSON_SIZE_LIMIT');
  if(hash(data)!==metadata.sha256)throw Error('ATTACHMENT_HASH_MISMATCH');
  const text=new TextDecoder('utf-8',{fatal:true}).decode(data);
- const root=JSON.parse(text),stats=profile(root),evidence=scientific(root);
- return {filename:metadata.filename,sha256:metadata.sha256,bytes:data.length,stats,keys:obj(root)?Object.keys(root).slice(0,50).map(x=>clip(x)):[],evidence,
+ const root=JSON.parse(text),stats=profile(root),evidence=scientific(root),array_inventory=arrayInventory(root);
+ return {filename:metadata.filename,sha256:metadata.sha256,bytes:data.length,stats,array_inventory,keys:obj(root)?Object.keys(root).slice(0,50).map(x=>clip(x)):[],evidence,
   status:evidence?'SCIENTIFIC_CONTEXT_RECOGNIZED':'JSON_READ_NO_EXECUTION_ADAPTER'};
 }
 export async function analyzeAttached(query,job,scope){
@@ -90,14 +100,19 @@ export async function analyzeAttached(query,job,scope){
  // Bodur and Nagy; no claim that all six get novel algorithms.
  const inventory=typeof job.command==='string'&&detectMode(job.command)==='inventory';
  const plan=!inventory&&supported.length?[{id:'frontier_review',op:'knowledge_frontier_challenge',args:{profile:'full',seconds:60,parallelism:2},deps:[]}]:null;
- return {reports,plan,inventory,source_hashes:inventory?reports.map(x=>x.sha256):supported.map(x=>x.sha256),scope:'Leitura integral dos JSON suportados, até 1 MiB no total. Não é uma certificação dos resultados importados.'};
+ const inventory_available=inventory||(!String(job.command??'').trim()&&!plan);
+ return {reports,plan,inventory,inventory_available,source_hashes:inventory?reports.map(x=>x.sha256):supported.map(x=>x.sha256),scope:'Leitura integral dos JSON suportados, até 1 MiB no total. Não é uma certificação dos resultados importados.'};
 }
 export function analysisView(job,a,token,child){
- if(!a.reports.length&&!child&&!a.inventory)return '';
+ if(!a.reports.length&&!child&&!a.inventory_available)return '';
  const body=a.reports.map(r=>{
   const e=r.evidence;
   let out='<article><h3>'+h(r.filename)+'</h3><p>'+h(r.stats?'JSON lido integralmente: '+r.bytes+' bytes, '+r.stats.nodes+' valores.':r.status==='READ_REJECTED'?'Leitura rejeitada: '+r.reason:'Adaptador ou limite de leitura pendente.')+'</p>';
   if(r.keys?.length)out+='<details><summary>Campos do documento</summary><p>'+h(r.keys.join(', '))+'</p></details>';
+  if(r.array_inventory){
+   const z=r.array_inventory;
+   out+='<p>Inventário estrutural: '+h(z.items)+' elementos na lista JSON. Não constitui verificação científica.</p><details><summary>Estrutura de cada elemento ('+h(z.listed)+' de '+h(z.items)+')</summary><table class="index"><thead><tr><th>Elemento</th><th>Tipo</th><th>Campos e tipos</th></tr></thead><tbody>'+z.members.map(m=>'<tr><td>'+h(m.index)+'</td><td>'+h(m.type)+'</td><td>'+h(m.fields.map(f=>f.name+' : '+f.type+(f.size===null?'':' ('+f.size+')')).join('; ')|| (m.size===null?'—':String(m.size)+' elementos'))+'</td></tr>').join('')+'</tbody></table></details>';
+  }
   if(e){
    out+='<p>Revisão declarada: '+h(e.source_revision??'Não indicada')+' · Estado declarado: '+h(e.source_status??'Não indicado')+'</p><p>'+h(e.scope)+'</p>';
    if(e.inventory){
@@ -111,7 +126,7 @@ export function analysisView(job,a,token,child){
   }else if(r.stats)out+='<p>Conteúdo lido, mas não existe ainda um adaptador científico para esta estrutura. Nenhum cálculo foi realizado.</p>';
   return out+'</article>';
  }).join('');
- const next=child?'<p><a class="btn" href="/decreia/pedidos/'+h(child.id)+'">Consultar execução científica associada</a> · '+h(child.status)+'</p>':a.inventory?'<p>O pedido de inventário consulta o motor atual independentemente do anexo. Os ficheiros permanecem privados e não são enviados.</p><form method="post" action="/decreia/pedidos/'+h(job.id)+'/analisar"><input type="hidden" name="action" value="inventory">'+token+'<button class="btn" type="submit">Consultar inventário atual do DECREIA</button></form>':a.plan?'<p>Experiência disponível: comparar R176 e R181 nos seis problemas públicos, com 60 segundos por solver e verificadores existentes. R181 contém variantes para Bodur e Nagy; não inventa automaticamente algoritmos para todos os problemas. O anexo original não é enviado. Esta experiência não prova uma melhoria antes de ser executada.</p><form method="post" action="/decreia/pedidos/'+h(job.id)+'/analisar"><input type="hidden" name="action" value="frontier_comparison">'+token+'<button class="btn" type="submit">Executar comparação científica FrontierOR</button></form>':'<p>Não existe um plano de execução qualificado para estes anexos.</p>';
+ const next=child?'<p><a class="btn" href="/decreia/pedidos/'+h(child.id)+'">Consultar execução científica associada</a> · '+h(child.status)+'</p>':a.inventory_available?'<p>O pedido de inventário consulta o motor atual independentemente do anexo. Os ficheiros permanecem privados e não são enviados.</p><form method="post" action="/decreia/pedidos/'+h(job.id)+'/analisar"><input type="hidden" name="action" value="inventory">'+token+'<button class="btn" type="submit">Consultar inventário atual do DECREIA</button></form>':a.plan?'<p>Experiência disponível: comparar R176 e R181 nos seis problemas públicos, com 60 segundos por solver e verificadores existentes. R181 contém variantes para Bodur e Nagy; não inventa automaticamente algoritmos para todos os problemas. O anexo original não é enviado. Esta experiência não prova uma melhoria antes de ser executada.</p><form method="post" action="/decreia/pedidos/'+h(job.id)+'/analisar"><input type="hidden" name="action" value="frontier_comparison">'+token+'<button class="btn" type="submit">Executar comparação científica FrontierOR</button></form>':'<p>Não existe um plano de execução qualificado para estes anexos.</p>';
  return '<section><h2>Análise do conteúdo e execução científica</h2><p>'+h(a.scope)+'</p>'+body+next+'</section>';
 }
 export async function createDerivedOrder(pool,id,scope,action='frontier_comparison'){
@@ -120,8 +135,8 @@ export async function createDerivedOrder(pool,id,scope,action='frontier_comparis
   await query('BEGIN');
   const j=(await query("SELECT * FROM nm_decreia_jobs WHERE id=$1 AND attachment_scope IS NOT NULL AND ($2='owner' OR attachment_scope=$2) FOR UPDATE",[id,scope])).rows[0];
   if(!j){await query('ROLLBACK');return null;}
-  const inventory=detectMode(j.command)==='inventory';
-  if(action!==(inventory?'inventory':'frontier_comparison')){await query('ROLLBACK');return {unsupported:true};}
+  const explicitInventory=detectMode(j.command)==='inventory',empty=!j.command.trim(),inventory=action==='inventory';
+  if((inventory&&!explicitInventory&&!empty)||(!inventory&&(explicitInventory||action!=='frontier_comparison'))){await query('ROLLBACK');return {unsupported:true};}
   const existing=(await query('SELECT * FROM nm_decreia_jobs WHERE attachment_parent_id=$1',[id])).rows[0];
   if(existing){await query('COMMIT');return {created:false,job:existing};}
   // Inventory is independent of parsing: even a malformed/non-JSON file

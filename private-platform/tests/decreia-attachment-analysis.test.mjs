@@ -92,3 +92,31 @@ test('inventory with 26KB attachment dispatches independent scoped order and rec
   const legacy=(await query('SELECT * FROM nm_decreia_jobs WHERE attachment_parent_id=$1',[old])).rows[0];assert.equal(legacy.mode,'inventory');assert.equal(legacy.status,'BLOCKED_CONFIG');
  }finally{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}await query('DELETE FROM nm_decreia_jobs WHERE id=ANY($1::uuid[])',[[id,old]]);await pool.end();}
 });
+
+test('six-member JSON receives structural inventory without assuming scientific validity',()=>{
+ const x=f(Array.from({length:6},(_,i)=>({instance:i,certificate:{values:[1,2]},'<script>':'text'})));
+ const r=analyzeJson(x.data,inspectFile(x));assert.equal(r.evidence,null);assert.equal(r.array_inventory.items,6);
+ assert.equal(r.array_inventory.members[5].fields[1].type,'object');
+ const html=analysisView({id:'test'},{reports:[r],inventory_available:true,scope:'local'},'',null);
+ assert.match(html,/6 elementos na lista JSON/);assert.match(html,/Consultar inventário atual/);assert.doesNotMatch(html,/<script>/);
+});
+test('empty instruction with unrecognized array can explicitly request current inventory',{skip:!process.env.DECREIA_INTAKE_TEST_DATABASE_URL},async()=>{
+ const pool=new Pool({connectionString:process.env.DECREIA_INTAKE_TEST_DATABASE_URL}),query=(q,p)=>pool.query(q,p);
+ const id='12345678-1234-4234-8123-123456789ac3',scope='session:'+digest('9'.repeat(64));let server;
+ try{
+  await initializeDecreia(query);await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);
+  await query("INSERT INTO nm_decreia_sessions(id_digest,csrf,expires_at) VALUES($1,'csrf-test',now()+interval '1 hour') ON CONFLICT(id_digest) DO UPDATE SET csrf=EXCLUDED.csrf,expires_at=EXCLUDED.expires_at",[digest('9'.repeat(64))]);
+  const app=express();app.use(express.urlencoded({extended:false}));
+  const wrap=g=>(req,res,next)=>Promise.resolve(g(req,res,next)).catch(next);
+  mountDecreia(app,{query,pool,wrap,page:(t,b)=>b,requireAdmin:(q,s,n)=>s.sendStatus(403),requireCsrf:(q,s,n)=>s.sendStatus(403),csrf:()=>'',limit:(q,s,n)=>n(),audit:async()=>{}});
+  server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port;
+  const auth={cookie:'__Host-nm_decreia='+'9'.repeat(64)};
+  await storeAttachedOrder(pool,{id,command:'',scope,files:[f(Array.from({length:6},(_,i)=>({item:i,data:Array(400).fill(1234)})))]});
+  const parent=base+'/decreia/pedidos/'+id;
+  const html=await (await fetch(parent,{headers:auth})).text();assert.match(html,/Sem instrução textual/);assert.match(html,/6 elementos na lista JSON/);assert.match(html,/Consultar inventário atual/);
+  assert.equal((await query('SELECT id FROM nm_decreia_jobs WHERE attachment_parent_id=$1',[id])).rowCount,0);
+  const post=()=>fetch(parent+'/analisar',{method:'POST',headers:{...auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({_csrf:'csrf-test',action:'inventory'}),redirect:'manual'});
+  const a=await post();assert.equal(a.status,303);const b=await post();assert.equal(b.headers.get('location'),a.headers.get('location'));
+  const child=(await query('SELECT * FROM nm_decreia_jobs WHERE attachment_parent_id=$1',[id])).rows[0];assert.equal(child.mode,'inventory');assert.equal(child.command,'');assert.equal(child.attachment_scope,scope);
+ }finally{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);await pool.end();}
+});
