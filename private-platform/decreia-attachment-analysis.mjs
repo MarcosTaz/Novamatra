@@ -3,7 +3,7 @@
 // Imported receipts are evidence supplied by the user, not independently verified.
 import {randomUUID} from 'node:crypto';
 import {escapeHTML as h} from './security.mjs';
-import {hash,normalizeOrder} from './decreia-bridge.mjs';
+import {hash,normalizeOrder,detectMode} from './decreia-bridge.mjs';
 import {listFiles,readFile} from './decreia-intake.mjs';
 const PROBLEMS=['Hoffman','Barnhart','Fischetti','Bodur','Cordeau','Nagy'];
 const LIMIT=1024*1024;
@@ -32,6 +32,18 @@ function scientific(root){
  if(!obj(root))return null;
  const receipt=obj(root.result)&&typeof root.job_id==='string'&&typeof root.commit==='string';
  const r=receipt?root.result:root;
+ // Read an inventory as historical reported evidence, not proof of today's
+ // registry or qualification. Never interpret route names as executable input.
+ if(Array.isArray(r.routes)){
+  const routes=r.routes.filter(x=>obj(x)&&typeof x.id==='string'&&typeof x.target==='string');
+  if(routes.length===r.routes.length&&routes.length<=500){
+   const grouped=new Map();
+   for(const x of routes){const k=clip(x.target,100);grouped.set(k,(grouped.get(k)||0)+1);}
+   return {kind:'decreia_inventory',source_revision:receipt?clip(root.commit):null,source_status:receipt?clip(root.status):clip(r.status),
+     inventory:{routes:routes.length,engines:[...grouped].map(([name,n])=>({name,count:n})),operations:routes.map(x=>({id:clip(x.id),target:clip(x.target)}))},
+     scope:'Inventário histórico declarado no ficheiro. Não confirma a versão atual nem a qualificação de todos os motores.'};
+  }
+ }
  const candidates=[r,r.structured,r.mission];
  if(obj(r.results))for(const x of Object.values(r.results).slice(0,12))if(obj(x?.result))candidates.push(x.result);
  for(const x of candidates){
@@ -76,17 +88,21 @@ export async function analyzeAttached(query,job,scope){
  // Only a fixed server-authored plan, never trust instructions inside a receipt.
  // All six families: actual R176/R181 comparison. Existing R181 only changes
  // Bodur and Nagy; no claim that all six get novel algorithms.
- const plan=supported.length?[{id:'frontier_review',op:'knowledge_frontier_challenge',args:{profile:'full',seconds:60,parallelism:2},deps:[]}]:null;
- return {reports,plan,source_hashes:supported.map(x=>x.sha256),scope:'Leitura integral dos JSON suportados, até 1 MiB no total. Não é uma certificação dos resultados importados.'};
+ const inventory=typeof job.command==='string'&&detectMode(job.command)==='inventory';
+ const plan=!inventory&&supported.length?[{id:'frontier_review',op:'knowledge_frontier_challenge',args:{profile:'full',seconds:60,parallelism:2},deps:[]}]:null;
+ return {reports,plan,inventory,source_hashes:inventory?reports.map(x=>x.sha256):supported.map(x=>x.sha256),scope:'Leitura integral dos JSON suportados, até 1 MiB no total. Não é uma certificação dos resultados importados.'};
 }
 export function analysisView(job,a,token,child){
- if(!a.reports.length&&!child)return '';
+ if(!a.reports.length&&!child&&!a.inventory)return '';
  const body=a.reports.map(r=>{
   const e=r.evidence;
   let out='<article><h3>'+h(r.filename)+'</h3><p>'+h(r.stats?'JSON lido integralmente: '+r.bytes+' bytes, '+r.stats.nodes+' valores.':r.status==='READ_REJECTED'?'Leitura rejeitada: '+r.reason:'Adaptador ou limite de leitura pendente.')+'</p>';
   if(r.keys?.length)out+='<details><summary>Campos do documento</summary><p>'+h(r.keys.join(', '))+'</p></details>';
   if(e){
    out+='<p>Revisão declarada: '+h(e.source_revision??'Não indicada')+' · Estado declarado: '+h(e.source_status??'Não indicado')+'</p><p>'+h(e.scope)+'</p>';
+   if(e.inventory){
+    out+='<p>Operações declaradas no inventário anexado: '+h(e.inventory.routes)+'</p><ul>'+e.inventory.engines.map(x=>'<li>'+h(x.name)+': '+h(x.count)+'</li>').join('')+'</ul><details><summary>Operações declaradas no ficheiro</summary><ul>'+e.inventory.operations.map(x=>'<li>'+h(x.id)+' — '+h(x.target)+'</li>').join('')+'</ul></details>';
+   }
    if(e.problems){
     out+='<p>Problemas identificados: '+h(e.problems.join(', '))+'</p><p>Classificação pública declarada: '+h(e.public_score??'Não indicada')+' · Classificação oficial declarada: '+h(e.official_score_reported??'Não indicada')+'</p>';
     out+='<div class="table-scroll"><table class="index"><thead><tr><th>Problema</th><th>Registos</th><th>Não elegíveis</th><th>Objetivos declarados elegíveis</th></tr></thead><tbody>'+e.findings.map(x=>'<tr><td>'+h(x.problem)+'</td><td>'+h(x.records)+'</td><td>'+h(x.ineligible)+'</td><td>'+h(x.objectives)+'</td></tr>').join('')+'</tbody></table></div>';
@@ -95,20 +111,25 @@ export function analysisView(job,a,token,child){
   }else if(r.stats)out+='<p>Conteúdo lido, mas não existe ainda um adaptador científico para esta estrutura. Nenhum cálculo foi realizado.</p>';
   return out+'</article>';
  }).join('');
- const next=child?'<p><a class="btn" href="/decreia/pedidos/'+h(child.id)+'">Consultar execução científica associada</a> · '+h(child.status)+'</p>':a.plan?'<p>Experiência disponível: comparar R176 e R181 nos seis problemas públicos, com 60 segundos por solver e verificadores existentes. R181 contém variantes para Bodur e Nagy; não inventa automaticamente algoritmos para todos os problemas. O anexo original não é enviado. Esta experiência não prova uma melhoria antes de ser executada.</p><form method="post" action="/decreia/pedidos/'+h(job.id)+'/analisar"><input type="hidden" name="action" value="frontier_comparison">'+token+'<button class="btn" type="submit">Executar comparação científica FrontierOR</button></form>':'<p>Não existe um plano de execução qualificado para estes anexos.</p>';
+ const next=child?'<p><a class="btn" href="/decreia/pedidos/'+h(child.id)+'">Consultar execução científica associada</a> · '+h(child.status)+'</p>':a.inventory?'<p>O pedido de inventário consulta o motor atual independentemente do anexo. Os ficheiros permanecem privados e não são enviados.</p><form method="post" action="/decreia/pedidos/'+h(job.id)+'/analisar"><input type="hidden" name="action" value="inventory">'+token+'<button class="btn" type="submit">Consultar inventário atual do DECREIA</button></form>':a.plan?'<p>Experiência disponível: comparar R176 e R181 nos seis problemas públicos, com 60 segundos por solver e verificadores existentes. R181 contém variantes para Bodur e Nagy; não inventa automaticamente algoritmos para todos os problemas. O anexo original não é enviado. Esta experiência não prova uma melhoria antes de ser executada.</p><form method="post" action="/decreia/pedidos/'+h(job.id)+'/analisar"><input type="hidden" name="action" value="frontier_comparison">'+token+'<button class="btn" type="submit">Executar comparação científica FrontierOR</button></form>':'<p>Não existe um plano de execução qualificado para estes anexos.</p>';
  return '<section><h2>Análise do conteúdo e execução científica</h2><p>'+h(a.scope)+'</p>'+body+next+'</section>';
 }
-export async function createDerivedOrder(pool,id,scope){
+export async function createDerivedOrder(pool,id,scope,action='frontier_comparison'){
  const db=await pool.connect();const query=(q,p)=>db.query(q,p);
  try{
   await query('BEGIN');
   const j=(await query("SELECT * FROM nm_decreia_jobs WHERE id=$1 AND attachment_scope IS NOT NULL AND ($2='owner' OR attachment_scope=$2) FOR UPDATE",[id,scope])).rows[0];
   if(!j){await query('ROLLBACK');return null;}
+  const inventory=detectMode(j.command)==='inventory';
+  if(action!==(inventory?'inventory':'frontier_comparison')){await query('ROLLBACK');return {unsupported:true};}
   const existing=(await query('SELECT * FROM nm_decreia_jobs WHERE attachment_parent_id=$1',[id])).rows[0];
   if(existing){await query('COMMIT');return {created:false,job:existing};}
-  const a=await analyzeAttached(query,j,scope);if(!a.plan){await query('ROLLBACK');return {unsupported:true};}
-  const order=normalizeOrder('plan',JSON.stringify(a.plan)),child=randomUUID();
-  const r=await query("INSERT INTO nm_decreia_jobs(id,mode,command,request_sha256,status,attachment_scope,attachment_parent_id,attachment_context) VALUES($1,$2,$3,$4,'RECEIVED',$5,$6,$7) RETURNING *",[child,order.mode,order.command,order.digest,j.attachment_scope,id,JSON.stringify({source_hashes:a.source_hashes,adapter:'frontier_comparison',original_request_preserved_at:id})]);
+  // Inventory is independent of parsing: even a malformed/non-JSON file
+  // cannot block it. Record source hashes for linkage, never send bytes.
+  const a=inventory?{source_hashes:(await listFiles(query,id,scope)).map(x=>x.metadata.sha256)}:await analyzeAttached(query,j,scope);
+  if(!inventory&&!a.plan){await query('ROLLBACK');return {unsupported:true};}
+  const order=inventory?normalizeOrder('inventory',''):normalizeOrder('plan',JSON.stringify(a.plan)),child=randomUUID();
+  const r=await query("INSERT INTO nm_decreia_jobs(id,mode,command,request_sha256,status,attachment_scope,attachment_parent_id,attachment_context) VALUES($1,$2,$3,$4,'RECEIVED',$5,$6,$7) RETURNING *",[child,order.mode,order.command,order.digest,j.attachment_scope,id,JSON.stringify({source_hashes:a.source_hashes,adapter:action,original_request_preserved_at:id})]);
   await query('COMMIT');return {created:true,job:r.rows[0]};
  }catch(e){await query('ROLLBACK');throw e;}finally{db.release();}
 }

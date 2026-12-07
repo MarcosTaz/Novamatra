@@ -48,3 +48,47 @@ test('actual authenticated 24KB receipt upload, analysis and idempotent scoped s
   const a=await createDerivedOrder(pool,id,scope);assert.equal(a.created,false);assert.equal(a.job.id,child.id);
  }finally{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);await pool.end();}
 });
+
+test('historical inventory is read completely, not treated as an executable instruction',()=>{
+ const x=f({padding:'a'.repeat(26000),job_id:'prior',commit:'a'.repeat(40),status:'INVENTORY',result:{routes:[{id:'one',target:'TITAN'},{id:'two',target:'TITAN'},{id:'three',target:'AEGIS'}]}});
+ const r=analyzeJson(x.data,inspectFile(x));
+ assert.equal(r.evidence.kind,'decreia_inventory');assert.equal(r.evidence.inventory.routes,3);
+ assert.deepEqual(r.evidence.inventory.engines,[{name:'TITAN',count:2},{name:'AEGIS',count:1}]);
+});
+test('inventory command overrides unrelated Frontier attachment plan',async()=>{
+ const x=f(),m=inspectFile(x);
+ const query=async(q)=>q.startsWith('SELECT f.ordinal')?{rows:[{ordinal:1,metadata:m}]}:{rows:[{filename:x.filename,sha256:m.sha256,payload:x.data}]};
+ const a=await analyzeAttached(query,{id:'test',command:'Inventário'},'owner');
+ assert.equal(a.inventory,true);assert.equal(a.plan,null);
+ const html=analysisView({id:'test'},a,'',null);assert.match(html,/Consultar inventário atual do DECREIA/);assert.doesNotMatch(html,/Executar comparação científica FrontierOR/);
+});
+test('inventory with 26KB attachment dispatches independent scoped order and recovers existing pending order',{skip:!process.env.DECREIA_INTAKE_TEST_DATABASE_URL},async()=>{
+ const pool=new Pool({connectionString:process.env.DECREIA_INTAKE_TEST_DATABASE_URL}),query=(q,p)=>pool.query(q,p);
+ const id='12345678-1234-4234-8123-123456789ac1',old='12345678-1234-4234-8123-123456789ac2',scope='session:'+digest('9'.repeat(64)),other='session:'+digest('8'.repeat(64));let server;
+ try{
+  await initializeDecreia(query);await query('DELETE FROM nm_decreia_jobs WHERE id=ANY($1::uuid[])',[[id,old]]);
+  for(const token of ['9'.repeat(64),'8'.repeat(64)])await query("INSERT INTO nm_decreia_sessions(id_digest,csrf,expires_at) VALUES($1,'csrf-test',now()+interval '1 hour') ON CONFLICT(id_digest) DO UPDATE SET csrf=EXCLUDED.csrf,expires_at=EXCLUDED.expires_at",[digest(token)]);
+  const app=express();app.use(express.urlencoded({extended:false}));
+  const wrap=g=>(req,res,next)=>Promise.resolve(g(req,res,next)).catch(next);
+  mountDecreia(app,{query,pool,wrap,page:(t,b)=>b,requireAdmin:(q,s,n)=>s.sendStatus(403),requireCsrf:(q,s,n)=>s.sendStatus(403),csrf:()=>'',limit:(q,s,n)=>n(),audit:async()=>{}});
+  server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port;
+  const auth={cookie:'__Host-nm_decreia='+'9'.repeat(64)},foreign={cookie:'__Host-nm_decreia='+'8'.repeat(64)};
+  const x=f({padding:'a'.repeat(26500),job_id:'prior',commit:'a'.repeat(40),status:'INVENTORY',result:{routes:[{id:'one',target:'TITAN'}]}});
+  const form=new FormData();for(const [k,v] of Object.entries({id,mode:'auto',command:'Inventário',_csrf:'csrf-test'}))form.append(k,v);form.append('attachments',new Blob([x.data]),x.filename);
+  assert.equal((await fetch(base+'/decreia/pedidos',{method:'POST',headers:auth,body:form,redirect:'manual'})).status,303);
+  const child=(await query('SELECT * FROM nm_decreia_jobs WHERE attachment_parent_id=$1',[id])).rows[0];
+  assert.equal(child.mode,'inventory');assert.equal(child.command,'');assert.equal(child.status,'BLOCKED_CONFIG');assert.equal(child.attachment_scope,scope);
+  assert.equal(child.attachment_context.source_hashes[0],inspectFile(x).sha256);
+  const html=await (await fetch(base+'/decreia/pedidos/'+id,{headers:auth})).text();assert.match(html,/Inventário — consulta e anexos/);assert.match(html,/Operações declaradas no inventário anexado: 1/);assert.match(html,/Consultar execução científica associada/);
+  assert.equal((await fetch(base+'/decreia/pedidos/'+child.id,{headers:foreign})).status,404);
+  assert.equal((await createDerivedOrder(pool,id,scope,'inventory')).created,false);
+  assert.equal(await createDerivedOrder(pool,id,other,'inventory'),null);
+  // A legacy ATTACHMENTS_STORED parent with an unsupported file still works.
+  await storeAttachedOrder(pool,{id:old,command:'Inventário',scope,files:[{filename:'data.bin',data:Buffer.from([0,255,0,254]),declaredType:'application/octet-stream'}]});
+  const post=(headers,action)=>fetch(base+'/decreia/pedidos/'+old+'/analisar',{method:'POST',headers:{...headers,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({_csrf:'csrf-test',action}),redirect:'manual'});
+  assert.equal((await post(foreign,'inventory')).status,404);
+  assert.equal((await post(auth,'frontier_comparison')).status,422);
+  assert.equal((await post(auth,'inventory')).status,303);
+  const legacy=(await query('SELECT * FROM nm_decreia_jobs WHERE attachment_parent_id=$1',[old])).rows[0];assert.equal(legacy.mode,'inventory');assert.equal(legacy.status,'BLOCKED_CONFIG');
+ }finally{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}await query('DELETE FROM nm_decreia_jobs WHERE id=ANY($1::uuid[])',[[id,old]]);await pool.end();}
+});
