@@ -159,3 +159,17 @@ test('uploaded numerical plan produces exact scoped order and can coexist with i
   assert.match(await (await fetch(parent,{headers:auth})).text(),/Consultar execução do plano anexado/);
  }finally{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}await query('DELETE FROM nm_decreia_jobs WHERE id=$1',[id]);await pool.end();}
 });
+
+test('GENESIS attached plan admits bounded research, rejects unknown modes and executable paths',()=>{
+ const g=(args)=>[{id:'genesis',op:'knowledge_genesis_research',args,deps:[]}];
+ const proof={variables:{x:'int'},assumptions:[{op:'>=',args:[{var:'x'},0]}],claim:{op:'>=',args:[{op:'+',args:[{var:'x'},1]},1]}};
+ const opts={variables:{x:'int'},assumptions:[{op:'>=',args:[{var:'x'},0]}],goals:[{sense:'min',expr:{var:'x'}}]};
+ const model=numericPlan()[1].args.model;
+ const rows=Array.from({length:30},(_,i)=>[i,i*i]);
+ for(const args of [{mode:'inventory'},{mode:'grounded',request:'Missão privada FrontierOR: descobrir invariantes para Cordeau e Nagy.',profile:'full'},{mode:'binary',model},{mode:'formal',spec:proof},{mode:'optimize',spec:opts},{mode:'regression',inputs:['x'],target:'y',observations:rows},{mode:'observations',model,target:'z',observations:Array.from({length:30},()=>[0,1,1]),spec:{variables:{x0:'int',x1:'int',z:'real'}}}]){
+  const plan=g(args),x=f(plan),r=analyzeJson(x.data,inspectFile(x));assert.equal(r.status,'SCIENTIFIC_PLAN_ADMITTED');assert.equal(r.admitted_plan.research_operations,1);assert.match(analysisView({id:'test'},{reports:[r],uploaded_plan:r,scope:'local'},'',null),/Executar plano científico anexado/);
+ }
+ for(const args of [{mode:'shell'},{mode:'grounded',request:'x',path:'/tmp'},{mode:'grounded',request:'x',profile:'all'},{mode:'grounded',request:'a'.repeat(4097)},{mode:'formal',spec:{variables:{x:'int'},claim:{var:'y'}}},{mode:'formal',spec:{claim:{op:'exec',args:[1]}}},{mode:'regression',inputs:['x'],target:'y',observations:rows,config:{timeout_seconds:121}},{mode:'regression',inputs:['x'],target:'y',observations:rows,config:{script:'bad'}}])assert.equal(admitUploadedPlan(g(args)),null);
+ const double=[...g({mode:'inventory'}),{id:'genesis2',op:'knowledge_genesis_research',args:{mode:'inventory'},deps:['genesis']}];assert.equal(admitUploadedPlan(double),null);
+ assert.equal(admitUploadedPlan([{id:'coop',op:'knowledge_frontier_cooperative',args:{},deps:[]}]).research_operations,1);
+});
